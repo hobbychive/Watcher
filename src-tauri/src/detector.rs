@@ -33,11 +33,50 @@ pub struct Changes {
 }
 
 impl Tracker {
+    /// Forecast a read, never a delivery. Use armed baselines, not a display
+    /// sample left over from before the rule, account or pause changed.
+    #[cfg(feature = "desktop")]
+    pub fn wake_deadline(&self, rule: &Rule, at: i64) -> Option<i64> {
+        if !rule.monitor || !rule.auto_send || self.status.needs_trust {
+            return None;
+        }
+        let sample = self.status.sample.as_ref()?;
+        self.anchors
+            .iter()
+            .filter(|w| {
+                rule.selected(w.period)
+                    && w.used > 0
+                    && (!rule.exhausted_only || w.used == 100)
+                    && sample.windows.contains(w)
+            })
+            // A pending reset can still be blocked by an unselected limit.
+            .chain(
+                sample
+                    .windows
+                    .iter()
+                    .filter(|w| w.used == 100 && !self.waiting.is_empty()),
+            )
+            .filter_map(|w| w.resets_at)
+            .filter(|t| *t > at.saturating_sub(180) && *t <= at.saturating_add(MAX_PENDING_AGE))
+            .min()
+    }
+
     pub fn disarm(&mut self) {
         self.anchors.clear();
         self.waiting.clear();
         self.last_periods.clear();
         self.status.pending = false;
+    }
+    #[cfg(feature = "desktop")]
+    pub fn shorten_wake_retry(&mut self, rule: &Rule, at: i64) {
+        if let Some(reset) = self.wake_deadline(rule, at) {
+            let soon = if reset > at {
+                reset.saturating_add(5)
+            } else {
+                at.saturating_add(20)
+            };
+            self.status.next_check = Some(self.status.next_check.unwrap_or(soon).min(soon));
+        }
     }
     pub fn failure(&mut self, at: i64, detail: String, interval: i64) {
         let s = &mut self.status;

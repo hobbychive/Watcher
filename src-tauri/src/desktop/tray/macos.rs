@@ -30,7 +30,7 @@ pub(super) fn titles(rows: [(&str, &str); 2]) -> [Retained<NSAttributedString>; 
     let style = NSMutableParagraphStyle::new();
     let width = |s| label(s, &font, &style).size().width;
     // Keep a stable width for ordinary readings. Let the longer row expand
-    // both tab stops together when Codex reports two windows.
+    // both tab stops together when either service reports two windows.
     let em = font.pointSize();
     let edge = rows
         .iter()
@@ -60,6 +60,16 @@ mod tests {
             ("5시간 7%", "주간 2%"),
             ("5시간 100%", "5시간 1%  ·  주간 98%"),
             ("5-hour 7%", "5-hour 100%  ·  Weekly 100%"),
+            ("5-hour 7% used", "5-hour 100% left  ·  Weekly 100% left"),
+            ("5시간 93% 남음", "5시간 100% 사용  ·  주간 100% 사용"),
+            (
+                "5시간 62% 사용  ·  주간 33% 사용",
+                "5시간 14% 남음  ·  주간 63% 남음",
+            ),
+            (
+                "5-hour 99% used  ·  Weekly 100% used",
+                "5-hour 6% left  ·  Weekly 7% left",
+            ),
             ("Monitoring off", "Weekly 8%"),
             ("확인 필요", "조회 중…"),
         ] {

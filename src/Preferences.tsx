@@ -1,6 +1,8 @@
 import { useLocale } from './i18n'
 import {
   Bell,
+  AlarmClock,
+  BatteryCharging,
   Clock3,
   Download,
   Laptop,
@@ -20,6 +22,8 @@ export function Preferences({ settings, data, change, save, dirty, saving, invok
   const { t, deadline, native } = useLocale()
   const patch = (next: Partial<Settings>) => change({ ...settings, ...next })
   const update = data.update
+  const wake = data.wake
+  const permission = wake.mac && !wake.authorized
   function setPath(s: Service, executable: string) {
     const rule = { ...settings.services[s], executable }
     if (executable !== data.settings.services[s].executable) rule.autoSend = false
@@ -96,6 +100,70 @@ export function Preferences({ settings, data, change, save, dirty, saving, invok
             <option value="dark">{t('dark')}</option>
           </Select>
         </Row>
+      </section>
+      <h2 className="form-heading">{t('sleepHeading')}</h2>
+      <section className="panel form-panel">
+        <Row icon={AlarmClock} title={t('wakeForSend')} hint={t(wake.mac ? 'wakeMac' : 'wakeWindows')}>
+          <Toggle
+            name={t('wakeForSend')}
+            checked={settings.wakeForSend}
+            onChange={enabled =>
+              patch({ wakeForSend: enabled, lidAssist: enabled && settings.lidAssist })
+            }
+          />
+        </Row>
+        {settings.wakeForSend && (
+          <>
+            {wake.mac && (
+              <Row icon={BatteryCharging} title={t('lidAssist')} hint={t('lidAssistHint')}>
+                <Toggle
+                  name={t('lidAssist')}
+                  checked={settings.lidAssist}
+                  onChange={lidAssist => patch({ lidAssist })}
+                />
+              </Row>
+            )}
+            <Row
+              icon={ShieldCheck}
+              title={t('wakeStatus')}
+              hint={
+                <span role="status">
+                  {!data.settings.wakeForSend
+                    ? t('wakeSave')
+                    : permission
+                      ? t('wakePermission')
+                      : wake.failed
+                        ? t('wakeFailed')
+                        : data.settings.paused
+                          ? t('wakePaused')
+                          : wake.scheduledAt
+                            ? t('wakeScheduled', { time: deadline(wake.scheduledAt, now()) })
+                            : wake.holding
+                              ? t('wakeHolding')
+                              : t('wakeWaiting')}
+                </span>
+              }
+            >
+              {permission && (
+                <button
+                  className="button shrink-0"
+                  disabled={dirty || saving}
+                  onClick={() =>
+                    ask({
+                      title: t('authorizeTitle'),
+                      body: t('authorizeBody'),
+                      action: t('authorizeAction'),
+                      onConfirm: () => void invoke('authorize_wake', {}),
+                    })
+                  }
+                >
+                  {t('authorizeWake')}
+                </button>
+              )}
+            </Row>
+            {wake.mac && <div className="instructions">{t('hostAdvice')}</div>}
+          </>
+        )}
       </section>
       <h2 className="form-heading">{t('cli')}</h2>
       <div className="panel form-panel">

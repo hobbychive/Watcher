@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.1.0-beta.1](https://github.com/hobbychive/Watcher/releases/tag/v1.1.0-beta.1) · 2026-12-29
+
+- Show Claude Code’s all-model weekly limit alongside its five-hour limit on the dashboard and in the menu. The weekly limit still gates five-hour sends.
+- Choose **Used** or **Left** independently for each service. Both windows follow the selection, including in the tray. Changing this setting preserves queued checks and delivery rules.
+- Optionally request a wake near eligible resets on macOS and Windows. macOS requires approval each launch. Closed-lid assist on AC power is optional. Windows shutdown ends the session.
+- Retry reads for a short period while the network reconnects. A timer cannot authorize a message. Each delivery still needs fresh verification.
+- Add a [standalone runner](docs/runner.md) for a separate always-on Linux or macOS host. Use only one sender per account.
+
+Physical closed-lid wake and Windows sleep transitions remain unverified. See [power options and limitations](README.md#sleep-closed-lids-and-shutdown).
+
 ## [1.0.1](https://github.com/hobbychive/Watcher/releases/tag/v1.0.1) · 2026-12-29
 
 - Keep service names on the left and line up usage or status at the right edge of the macOS menu and Windows tray menu.

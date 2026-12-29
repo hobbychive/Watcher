@@ -28,6 +28,9 @@ A development app can use the same local data directory as a packaged build. Qui
 | `src-tauri/src/store.rs` | SQLite state, activity, delivery claims and cleanup receipts |
 | `src-tauri/src/private_run.rs` | Exclusive workspaces, ownership checks and crash recovery |
 | `src-tauri/src/desktop.rs` | Tauri commands, timer, tray, notifications and graceful quit |
+| `src-tauri/src/wake/` | Earliest eligible reset, scoped macOS wake helper, Windows timer and short power requests |
+| `src-tauri/src/delivery.rs` | Shared preflight, delivery and cleanup for both editions |
+| `src-tauri/src/runner.rs` | Optional command-line edition for an always-on host |
 | `src-tauri/src/updates.rs` | HTTPS update checks and user-approved installation |
 | `tests/` | Playwright tests with simulated Tauri events and synthetic usage data |
 
@@ -38,9 +41,12 @@ npx playwright install chromium webkit
 npm test
 npm run format:check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --lib
 ```
 
 `npm test` runs the frontend build, Rust tests and Playwright suite. The Unix process tests create temporary CLI doubles, including a pseudo-terminal for Claude. They exercise stdin handling, cancellation, partial output, auth mismatches, timeouts and temporary files without sending any message to an external provider.
+
+The last command tests the [runner](runner.md) without building the desktop UI. The macOS power test substitutes a recorder for `pmset` and checks the session protocol over a temporary Unix socket. It never requests administrator access or wakes the machine. The Playwright fixtures include reversed display modes, missing weekly data and both limits on each card. Test real sleep and wake separately on supported hardware before making a stable release.
 
 The following optional diagnostics use installed CLIs and their normal subscription connections. They report only version and schema shape. They do not send a model prompt or approve trust requests. Pass the path of a trusted empty folder as the last argument for a Claude usage check. Without one, a temporary directory can cause a trust prompt that Watcher declines.
 
@@ -56,6 +62,10 @@ The first successful sample establishes a baseline. Each service has independent
 A delivery requires all known windows and positive availability evidence. The Codex adapter identifies periods by `windowDurationMins` and requires `ordinaryUsageAllowed`. The Claude adapter parses the built-in English usage screen and requires the five-hour and overall weekly rows. It types `/usage` only at a recognized safe-mode prompt and checks the command menu before pressing Enter. Missing or unrecognized data stops dispatch.
 
 SQLite commits the new state and unique delivery claims in the same transaction. The key combines the service, account fingerprint, window duration and previous deadline. Simultaneous resets share one send. A one-shot rule is disabled in that transaction. Unfinished claims become unknown on startup. Successful one-shot text is cleared only if the original rule is unchanged.
+
+Each service’s `usageView` setting is separate from its delivery rule. All thresholds use the original used percentage. Only the presentation layer converts this to the amount left. A displayed weekly limit for Claude Code can delay a pending five-hour delivery but does not independently arm one.
+
+The desktop wake planner requests one event for the earliest eligible deadline plus five seconds. Pause, changes to the rule and cleanup failures invalidate that plan. Waking only lets the ordinary polling path run. On macOS the session helper owns one uniquely identified wake. On Windows the timer ends with the process. See [power options](../README.md#sleep-closed-lids-and-shutdown) for acceptance checks and limitations.
 
 ## Build locally
 
@@ -84,6 +94,8 @@ npm run release -- universal-apple-darwin app,dmg
 # Windows host
 npm run release -- x86_64-pc-windows-msvc nsis
 ```
+
+Build one target at a time in a checkout because each build regenerates the shared `dist` directory. The release helper checks the embedded frontend asset names in every target binary, including both architectures in a universal Mac build.
 
 The macOS CLI can also cross-build the Windows package with `npm run release -- x86_64-pc-windows-gnullvm nsis`. This requires the Rust target, LLVM-MinGW for the host architecture and NSIS. Point `LLVM_MINGW_HOME` and `NSIS_HOME` at their installation roots. The helper stages the matching x64 WebView2 loader, LLVM unwind runtime and license. Check the installer on Windows before relying on a cross-build.
 

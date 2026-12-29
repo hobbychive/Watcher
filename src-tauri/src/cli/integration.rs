@@ -293,3 +293,72 @@ async fn preflight_requires_all_previously_observed_limits() {
     assert!(!area.root().join("work/input").exists());
     area.cleanup().unwrap();
 }
+
+#[tokio::test]
+async fn resumed_host_confirms_fresh_limits_and_only_sends_once_across_restarts() {
+    use crate::{delivery::run_check, engine::Engine, model::*};
+    use std::sync::Mutex;
+    let script = codex_script().replace(
+        "exec)\n",
+        "exec)\n    echo attempt >> \"$(dirname \"$0\")/outgoing\"\n",
+    );
+    let f = fixture(Service::Codex, &script);
+    let root = f.dir.path();
+    let db = root.join("host.sqlite3");
+    let at = now();
+    let svc = Service::Codex;
+    {
+        let mut engine = Engine::open(&db).unwrap();
+        let mut cfg = engine.data.settings.clone();
+        cfg.services.codex = Rule {
+            auto_send: true,
+            message: "Sample only".into(),
+            record_success: true,
+            executable: root.join("codex").to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        engine.save(cfg, engine.revision).unwrap();
+        let check = engine.begin(svc, false, false, at - 3600).unwrap();
+        let earlier = Reading {
+            account: owner(svc),
+            sample: Sample {
+                checked_at: at - 3600,
+                version: "0.180.0".to_string(),
+                plan: "plus".to_string(),
+                windows: vec![Window {
+                    period: Period::FiveHour,
+                    used: 97,
+                    resets_at: Some(at - 1800),
+                }],
+                available: Some(true),
+            },
+        };
+        assert!(engine
+            .complete(&check, Ok(earlier))
+            .unwrap()
+            .delivery
+            .is_none());
+    }
+    assert!(!root.join("outgoing").exists());
+    for _ in 0..2 {
+        let engine = Mutex::new(Engine::open(&db).unwrap());
+        let check = engine
+            .lock()
+            .unwrap()
+            .begin(svc, false, false, now())
+            .unwrap();
+        run_check(&engine, root, &root.join("usage-workspace"), check)
+            .await
+            .unwrap();
+        let events = engine.lock().unwrap().history().unwrap();
+        assert_eq!(events.iter().filter(|a| a.kind == "sent").count(), 1);
+        assert!(events
+            .iter()
+            .all(|a| !a.detail.contains("Sample only") && !a.detail.contains("SECRET")));
+        assert_eq!(
+            fs::read_to_string(root.join("outgoing")).unwrap(),
+            "attempt\n"
+        );
+        assert_eq!(fs::read_dir(root.join("deliveries")).unwrap().count(), 0);
+    }
+}

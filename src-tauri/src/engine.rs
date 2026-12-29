@@ -143,6 +143,7 @@ impl Engine {
         self.revision += 1;
         Ok(())
     }
+    #[cfg(any(feature = "desktop", test))]
     pub fn toggle_pause(&mut self) -> Result<(), String> {
         let mut settings = self.data.settings.clone();
         settings.paused = !settings.paused;
@@ -282,6 +283,13 @@ impl Engine {
                     tracker.status.next_check = None;
                 }
             }
+        }
+        // A sleeping host can wake before its network or the provider is ready.
+        // Retry only the read for a bounded interval, never an attempted send.
+        #[cfg(feature = "desktop")]
+        if next.settings.wake_for_send && result.delivery.is_none() {
+            let at = tracker.status.last_attempt.unwrap_or_else(now);
+            tracker.shorten_wake_retry(&job.rule, at);
         }
         let reserved = self
             .store

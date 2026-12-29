@@ -1,24 +1,33 @@
 [package]
 name = "watcher"
-version = "1.0.1"
+version = "1.1.0-beta.1"
 description = "A tray monitor for Claude Code and Codex subscription usage"
 license = "MIT"
 repository = "https://github.com/hobbychive/Watcher"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.89"
 default-run = "watcher"
 
+[features]
+default = ["desktop"]
+desktop = [
+    "dep:tauri-build", "dep:tauri", "dep:muda", "dep:tauri-plugin-autostart",
+    "dep:tauri-plugin-updater", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-notification",
+    "dep:objc2", "dep:objc2-foundation", "dep:objc2-app-kit", "dep:windows-sys",
+]
+
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { optional = true, version = "2", features = [] }
 
 [dependencies]
+url = "2"
 # Keep Tauri's menu backend in sync for native attributed tray titles.
-tauri = { version = "~2.13.1", features = ["tray-icon", "image-png"] }
-muda = { version = "0.22.3", default-features = false }
-tauri-plugin-autostart = "2"
-tauri-plugin-updater = "2"
-tauri-plugin-single-instance = "2"
-tauri-plugin-notification = "2"
+tauri = { optional = true, version = "~2.13.1", features = ["tray-icon", "image-png"] }
+muda = { optional = true, version = "0.22.3", default-features = false }
+tauri-plugin-autostart = { version = "2", optional = true }
+tauri-plugin-updater = { version = "2", optional = true }
+tauri-plugin-single-instance = { version = "2", optional = true }
+tauri-plugin-notification = { version = "2", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
@@ -36,9 +45,12 @@ same-file = "1"
 sys-locale = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAttributedString", "NSFont", "NSParagraphStyle", "NSStringDrawing", "NSText", "objc2-core-foundation"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSDictionary", "NSString"] }
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { optional = true, version = "0.3", default-features = false, features = ["std", "NSAttributedString", "NSFont", "NSParagraphStyle", "NSStringDrawing", "NSText", "objc2-core-foundation"] }
+objc2-foundation = { optional = true, version = "0.3", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSDictionary", "NSString"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", optional = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_Power"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -1,13 +1,13 @@
 use crate::{
-    cli::{Client, Failure},
+    delivery::private_dir,
     engine::{Check, Engine},
     model::{now, Activity, Pair, Service, Settings, Status},
     updates::{UpdateInfo, Updates},
+    wake,
 };
 use serde::Serialize;
 use std::{
-    fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Mutex, MutexGuard},
     time::Duration,
 };
@@ -25,6 +25,8 @@ struct Desktop {
     base: PathBuf,
     workspace: PathBuf,
     updates: Updates,
+    wake: Mutex<wake::Manager>,
+    power_status: Mutex<wake::Status>,
 }
 
 impl Desktop {
@@ -40,6 +42,8 @@ impl Desktop {
             base,
             workspace,
             updates: Updates::default(),
+            wake: Mutex::new(wake::Manager::default()),
+            power_status: Mutex::new(wake::Manager::initial()),
         })
     }
 
@@ -61,6 +65,7 @@ struct Dashboard {
     update: UpdateInfo,
     fault: Option<String>,
     cleanup_warning: Option<String>,
+    wake: wake::Status,
     stopping: bool,
 }
 
@@ -74,6 +79,7 @@ fn dashboard(app: AppHandle) -> Result<Dashboard, String> {
     let engine = desktop.lock();
     let settings = engine.data.settings.clone();
     let update = desktop.updates.info(&settings);
+    let wake = *desktop.power_status.lock().unwrap();
     Ok(Dashboard {
         settings,
         revision: engine.revision,
@@ -88,6 +94,7 @@ fn dashboard(app: AppHandle) -> Result<Dashboard, String> {
         update,
         fault: engine.fault.clone(),
         cleanup_warning: engine.cleanup_warning.clone(),
+        wake,
         stopping: engine.stopping,
     })
 }
@@ -114,6 +121,7 @@ fn save_settings(app: AppHandle, settings: Settings, revision: u64) -> Result<()
         }
     }
     changed(&app);
+    sync_power(&app);
     schedule(&app, None, false, false);
     Ok(())
 }
@@ -148,6 +156,7 @@ fn retry_cleanup(app: AppHandle) -> Result<(), String> {
         engine.cleanup_warning.clone()
     };
     changed(&app);
+    sync_power(&app);
     error.map_or(Ok(()), Err)
 }
 
@@ -167,6 +176,7 @@ fn quit_watcher(app: AppHandle) {
     // Stop admitting new work. A CLI that already received stdin is allowed to
     // finish so its private directory can be cleaned before process exit.
     app.state::<Desktop>().lock().stopping = true;
+    app.state::<Desktop>().wake.lock().unwrap().stop();
     changed(&app);
     exit_if_idle(&app);
 }
@@ -228,6 +238,7 @@ fn schedule(app: &AppHandle, only: Option<Service>, manual: bool, consent: bool)
             let svc = check.service;
             let result = run_check(&handle, check).await;
             handle.state::<Desktop>().lock().release(svc, result.err());
+            sync_power(&handle);
             changed(&handle);
             exit_if_idle(&handle);
         });
@@ -237,49 +248,9 @@ fn schedule(app: &AppHandle, only: Option<Service>, manual: bool, consent: bool)
 async fn run_check(app: &AppHandle, check: Check) -> Result<(), String> {
     let desktop = app.state::<Desktop>();
     let svc = check.service;
-    let client = Client::resolve(svc, &check.rule.executable, &desktop.workspace);
-    let (client, read) = match client {
-        Ok(c) => {
-            let result = if check.consent {
-                c.connect_claude().await
-            } else {
-                c.read().await
-            };
-            (Some(c), result)
-        }
-        Err(err) => (None, Err(err)),
-    };
-    let outcome = desktop.lock().complete(&check, read)?;
-    let mut notification = outcome.notification;
-    if let Some(job) = outcome.delivery {
-        let area = desktop.lock().prepare(&desktop.base).ok();
-        let result = match (&client, &area) {
-            (Some(client), Some(area)) => {
-                client
-                    .send(
-                        &job.account,
-                        &job.expected_periods,
-                        &check.rule.message,
-                        area,
-                        || {
-                            let e = desktop.lock();
-                            e.still_current(&check) && e.cleanup_warning.is_none()
-                        },
-                    )
-                    .await
-            }
-            _ => Err(Failure::Isolation),
-        };
-        let mut engine = desktop.lock();
-        engine.finish(&check, &job, area, &result)?;
-        if engine.data.settings.notifications {
-            notification = Some(if result.is_ok() {
-                "한도 회복 후 새 메시지를 보냈습니다.".into()
-            } else {
-                "전송 결과를 활동 기록에서 확인하세요.".into()
-            });
-        }
-    }
+    let notification =
+        crate::delivery::run_check(&desktop.engine, &desktop.base, &desktop.workspace, check)
+            .await?;
     if let Some(text) = notification {
         let language = desktop.lock().data.settings.language;
         let _ = app
@@ -292,11 +263,66 @@ async fn run_check(app: &AppHandle, check: Check) -> Result<(), String> {
     Ok(())
 }
 
+// Never wait for a power service or an approval dialog with the engine locked.
+fn sync_power(handle: &AppHandle) {
+    let app = handle.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let desktop = app.state::<Desktop>();
+        {
+            let mut manager = desktop.wake.lock().unwrap();
+            let at = now();
+            let plan = wake::plan(&desktop.lock(), at);
+            let value = manager.sync(plan, at);
+            let mut status = desktop.power_status.lock().unwrap();
+            if *status == value {
+                return;
+            }
+            *status = value;
+        }
+        changed(&app);
+    });
+}
+
+#[tauri::command]
+async fn authorize_wake(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let desktop = app.state::<Desktop>();
+        let ko = {
+            let e = desktop.lock();
+            if e.stopping || !e.data.settings.wake_for_send {
+                return Err("먼저 예약 깨우기를 켜고 저장하세요.".into());
+            }
+            e.data.settings.language == crate::i18n::Language::Ko
+        };
+        let session = tauri::async_runtime::spawn_blocking(move || wake::Session::authorize(ko))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or(
+                "깨우기 권한을 얻지 못했습니다. 관리자 승인과 macOS 시스템 도구를 확인하세요.",
+            )?;
+        {
+            let mut manager = desktop.wake.lock().unwrap();
+            let engine = desktop.lock();
+            if engine.stopping || !engine.data.settings.wake_for_send {
+                return Ok(());
+            }
+            manager.attach(session)
+        }
+        sync_power(&app);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    Ok(())
+}
+
 fn start_timer(handle: &AppHandle) {
     let app = handle.clone();
     tauri::async_runtime::spawn(async move {
         loop {
             // Compare against wall time after sleep. Do not replay each missed timer tick.
+            sync_power(&app);
             schedule(&app, None, false, false);
             let due = {
                 let desktop = app.state::<Desktop>();
@@ -327,30 +353,6 @@ fn show(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn private_dir(path: &Path) -> std::io::Result<()> {
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.recursive(true).create(path)?;
-    let meta = fs::symlink_metadata(path)?;
-    if meta.is_symlink() || !meta.is_dir() {
-        return Err(std::io::Error::other(
-            "Watcher requires a private local directory",
-        ));
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if meta.file_attributes() & 0x400 != 0 {
-            return Err(std::io::Error::other("Watcher does not use junctions"));
-        }
-    }
-    Ok(())
-}
-
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -375,6 +377,7 @@ pub fn run() {
             retry_startup,
             save_settings,
             set_auto_start,
+            authorize_wake,
             clear_history,
             retry_cleanup,
             quit_watcher,
@@ -411,6 +414,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Watcher could not start");
     app.run(|app, event| match event {
+        tauri::RunEvent::Exit => {
+            if let Some(d) = app.try_state::<Desktop>() {
+                d.wake.lock().unwrap().stop()
+            }
+        }
         tauri::RunEvent::ExitRequested {
             code: None, api, ..
         } if app.try_state::<Desktop>().is_some() => api.prevent_exit(),
@@ -430,6 +438,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     #[test]
     fn startup_preserves_a_file_in_place_of_a_private_folder() {
         let temp = tempfile::tempdir().unwrap();

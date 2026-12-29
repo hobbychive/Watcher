@@ -264,6 +264,9 @@ export default function App() {
                 at={time}
                 saving={saving}
                 go={go}
+                setUsageView={(s, view) =>
+                  saveSettings({ ...settings, usageView: { ...settings.usageView, [s]: view } })
+                }
                 pause={() => saveSettings({ ...settings, paused: !settings.paused })}
                 toggle={s =>
                   saveSettings({

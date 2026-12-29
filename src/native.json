@@ -1,4 +1,8 @@
 {
+  "남음": "left",
+  "사용": "used",
+  "먼저 예약 깨우기를 켜고 저장하세요.": "Save the wake setting first.",
+  "깨우기 권한을 얻지 못했습니다. 관리자 승인과 macOS 시스템 도구를 확인하세요.": "Wake permission unavailable. Check administrator approval and macOS tools.",
   "5시간": "5-hour",
   "주간": "Weekly",
   "7일이 지난 전송 대기를 종료했습니다.": "A pending message expired after 7 days.",

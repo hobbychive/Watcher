@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://github.com/hobbychive/Watcher/releases/latest">Download</a> ·
   <a href="#optional-auto-send">Set up auto-send</a> ·
+  <a href="#sleep-closed-lids-and-shutdown">Sleep and shutdown</a> ·
   <a href="docs/privacy.md">Privacy and cleanup</a> ·
   <a href="docs/development.md">Build from source</a> ·
   <a href="docs/README.ko.md">한국어</a>
@@ -29,14 +30,18 @@ When you sit down at 11 AM, **about three hours remain until the next reset**. T
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
-  <img src="docs/images/dashboard.png" alt="Watcher dashboard showing a five-hour limit for Claude Code and five-hour and weekly limits for Codex, with sample activity.">
+  <img src="docs/images/dashboard.png" alt="Five-hour and weekly limits side by side. Claude Code shows 62% and 33% used. Codex shows 14% and 63% left.">
 </picture>
 
 *The screenshot uses sample data. Your dashboard shows the windows reported by your subscription.*
 
 Watcher runs in the macOS menu bar or Windows system tray. It uses your installed CLIs and their existing subscription logins. You can monitor either service on its own. No separate Watcher account, hosted backend, API key or Orca installation is required.
 
-## Download v1.0.1
+## Downloads
+
+**New in [v1.1.0-beta.1](https://github.com/hobbychive/Watcher/releases/tag/v1.1.0-beta.1)** — see Claude Code’s weekly usage, choose used or remaining quota per service, and optionally request a wake for auto-send. The stable v1.0.1 packages below check again on resume and have no wake timer.
+
+### Stable v1.0.1
 
 | Platform | Package | Verification |
 | --- | --- | --- |
@@ -63,13 +68,17 @@ Watcher checks every five minutes by default, with an extra check just after a r
 | Claude Code | Subscription login from `claude auth status` and the built-in [`/usage` screen](https://code.claude.com/docs/en/commands) in safe mode | 5-hour reset. Watcher also checks the overall weekly limit before sending. |
 | Codex | [App Server](https://developers.openai.com/codex/app-server/) over local stdio, using `account/read` and `account/rateLimits/read` | 5-hour, weekly or both, when the account reports them. |
 
-The percentage is **usage consumed**. The countdown is local time until the reported reset. A timer alone cannot trigger a message. Watcher needs a previous nonzero reading, the old deadline to pass and a fresh decrease with a new deadline or an idle zero. It checks that the service is available. An account change turns off auto-send for that service.
+In v1.1.0-beta.1, the dashboard, menu and tooltip show the five-hour window first and the weekly window second whenever both are reported. Claude Code’s weekly percentage covers all models. Its weekly reset alone does not trigger a message. When a service reports only one window, the dashboard uses a single gauge.
+
+Choose **Used** or **Left** on each connected service’s card. Claude Code can show 62% used for five hours and 33% used for the week while Codex shows 14% and 63% left. Watcher saves each choice immediately and applies it to both windows across the dashboard and tray. The default is **Used**. This changes the display only. **Only after reaching 100%** always means 100% consumed, or 0% left.
+
+The countdown is local time until the reported reset. A timer alone cannot trigger a message. Watcher needs a previous nonzero reading, the old deadline to pass and a fresh decrease with a new deadline or an idle zero. It checks that the service is available. An account change turns off auto-send for that service.
 
 An offline or sleeping computer can miss a reset. Watcher checks again after it wakes or reconnects. It does not send a backlog. Missing windows, an unrecognized screen, stale readings or unclear availability prevent delivery.
 
 ## Optional auto-send
 
-**Each send uses quota.** Check your account’s usage and billing settings before enabling auto-send. For timely delivery, leave Watcher running and keep your computer awake and online.
+**Each send uses quota.** Check your account’s usage and billing settings before enabling auto-send. The sending device needs to be awake and online at delivery time. See [power options](#sleep-closed-lids-and-shutdown) if you step away.
 
 1. Open **Auto-send**, choose a CLI and select the reset windows.
 2. Enter a plain-text message. To require a completely exhausted window, enable **Only after reaching 100%**.
@@ -77,6 +86,34 @@ An offline or sleeping computer can miss a reset. Watcher checks again after it 
 4. Choose **Save changes** and confirm. The next reading establishes a baseline.
 
 Watcher starts a new, non-persistent conversation through [`claude -p`](https://code.claude.com/docs/en/cli-reference) or [`codex exec --ephemeral`](https://developers.openai.com/codex/noninteractive/). It never resumes an interrupted task or selects an existing conversation. Both Codex windows resetting together cause one delivery. Watcher reserves the event in SQLite before starting the CLI and does not retry an uncertain delivery.
+
+## Sleep, closed lids and shutdown
+
+Watcher can request a wake from supported sleep states. **A shut-down Windows PC cannot send.** Watcher leaves shutdown, boot and sign-in settings alone.
+
+| Device state | What happens in v1.1.0-beta.1 |
+| --- | --- |
+| Locked screen or display off, computer awake | Watcher continues checking while you stay signed in. |
+| Mac asleep, lid open | With approval, Watcher requests a one-time wake for the next eligible reset. |
+| MacBook closed on a desk | The most reliable local setup is [Apple’s closed-display configuration](https://support.apple.com/en-us/102501) with power, external display, keyboard and mouse. **Closed-lid assist** can request awake time on AC. macOS can still suspend the app or network, especially without a display. |
+| Windows sleep (S3) or hibernation (S4) | Watcher requests a [wake timer](https://learn.microsoft.com/en-us/windows/win32/power/system-wake-up-events). Hardware, firmware and power policy must allow it. Modern Standby behaves differently and can suspend desktop activity. |
+| Windows shutdown, including Fast Startup, or sign-out | [Shutdown ends the user session](https://learn.microsoft.com/en-us/windows/win32/power/system-power-states). The local app and timer stop. Enable **Start at login** to check after you next sign in. |
+
+If your MacBook stays asleep with the lid closed, you can optionally run the [same delivery engine on an always-on host](docs/runner.md). Sign in to the CLI on that host and disable auto-send on the MacBook. Use one sender per account as machines do not share delivery history.
+
+### Set up a local wake
+
+1. Configure **Auto-send** first. Leave Watcher running in the menu bar or tray.
+2. Open **Settings → Sleep and auto-send → Wake for auto-send**, then **Save changes**. This setting is off by default. It never enables a message rule.
+3. **macOS** — Click **Allow this session** and approve the macOS administrator prompt. Repeat after each app launch, including login and updates. A temporary helper schedules only a one-time `wake` using the [macOS power scheduler](https://developer.apple.com/documentation/iokit/1557076-iopmschedulepowerevent). It exits when you turn the feature off or quit Watcher. For a plugged-in MacBook, **Closed-lid assist** requests that macOS stay awake for up to five hours before each eligible reset. This can increase heat and power use. Use a ventilated desk and turn it off before putting the laptop in a bag.
+4. **Windows** — Keep the user session signed in. Check “Allow wake timers” in advanced power options if available. In an elevated terminal, [`powercfg /a`, `powercfg /waketimers` and `powercfg /lastwake`](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options) show available sleep states, pending timers and the last wake source.
+5. Look for **Wake requested for** in Settings. On macOS, `pmset -g sched` lists entries named `app.hobbychive.watcher.*`. An eligible window needs prior usage and a known reset time. **Only after reaching 100%** also affects scheduling. Pausing or turning off the rule removes its wake request.
+
+Watcher aims for five seconds after the reported reset. The OS decides whether to wake. A wake can light up the display. Watcher verifies the account, lower usage and availability before sending. If the network is slow, it can retry the **read** every 20 seconds for up to three minutes after the reset. It releases its temporary power requests when finished and leaves sleep timing to the OS. It never forces the computer back to sleep.
+
+If a wake fails, the next launch or resume checks again. A newly observed reset can qualify only within its own period, so a five-hour reset missed by five hours or more is skipped. Watcher never replays a backlog or retries an uncertain send. A first message sent at 11 AM cannot start the clock retroactively at 9 AM.
+
+The beta has automated tests for scheduling, cancellation, recovery and duplicate prevention. Physical closed-lid wake and Windows sleep transitions still need hardware testing. The macOS beta is ad hoc signed and unnotarized. The Windows installer is cross-built and unsigned.
 
 ## Privacy and cleanup
 

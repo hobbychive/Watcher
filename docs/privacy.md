@@ -41,6 +41,14 @@ Watcher uses the CLI’s own login flow and removes common API-key overrides fro
 
 The terminal UI, provider behavior and account restrictions can change. A script or executable you supply under Settings runs with your OS user’s privileges. Use an official, trusted local CLI. Watcher’s private directory checks assume a trusted operating system and CLI. They do not defend against a malicious process with the same user privileges.
 
+## Power requests and other devices
+
+Wake scheduling is off by default. On macOS, **Allow this session** opens a system authorization dialog. A temporary administrator process accepts only a wake timestamp or cancellation over a private local socket. It schedules a single event using `pmset` with a random owner name, and requests cancellation of its own pending event when the connection closes. No password, CLI login or prompt is sent over that socket. The app and both CLIs keep running as the logged-in user. Watcher installs no permanent privileged service.
+
+The operating system may record scheduled wake times and power requests. Windows uses a process-owned timer. Watcher never changes firmware, enables automatic login or arranges a boot after shutdown. The optional Mac lid setting can increase power use and heat. Follow the [power guidance](../README.md#sleep-closed-lids-and-shutdown).
+
+The optional [command-line edition](runner.md) has its own local folder, CLI logins, plaintext settings file and database. It does not synchronize messages, settings or delivery receipts with the laptop. Disable other senders for that account to prevent duplicate sends.
+
 ## Network access
 
 The monitoring engine has no Watcher analytics endpoint. The CLIs use their normal service connections. The optional update checker requests an HTTPS manifest and, on approval, the signed release from GitHub or the feed you configure. No history or message content is included in that request.

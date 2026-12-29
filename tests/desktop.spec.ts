@@ -29,8 +29,11 @@ function fixture(): Dashboard {
       language: 'ko',
       interval: 300,
       theme: 'system',
+      usageView: { claude: 'used', codex: 'used' },
       paused: false,
       autoUpdate: false,
+      wakeForSend: false,
+      lidAssist: false,
       updateUrl: '',
       notifications: false,
       services: { claude: { ...rule }, codex: { ...rule, weekly: true } },
@@ -72,8 +75,9 @@ function fixture(): Dashboard {
       { id: 2, at: at - 2818, service: 'claude', kind: 'connected', detail: 'CLI 연결 및 한도 확인' },
       { id: 1, at: at - 2920, service: null, kind: 'settings', detail: '전체 감시 재시작' },
     ],
-    version: '1.0.1',
+    version: '1.1.0-beta.1',
     autoStart: false,
+    wake: { mac: true, authorized: false, scheduledAt: null, holding: false, failed: false },
     fault: null,
     cleanupWarning: null,
     stopping: false,
@@ -135,6 +139,10 @@ async function open(page: Page, initial = fixture()) {
             case 'set_auto_start':
               state.autoStart = args.enabled
               break
+            case 'authorize_wake':
+              state.wake.authorized = true
+              state.wake.scheduledAt = Math.floor(Date.now() / 1000) + 7200
+              break
             case 'check_updates':
               state.update.lastChecked = Math.floor(Date.now() / 1000)
               break
@@ -164,10 +172,12 @@ async function capture(page: Page, name: string) {
     })
   }
 }
-test('weekly-only dashboard, refresh, service and global toggles', async ({ page }) => {
+test('two Claude limits alongside weekly-only Codex, refresh and toggles', async ({ page }) => {
   await open(page)
-  await expect(page.getByRole('meter')).toHaveCount(2)
+  await expect(page.getByRole('meter')).toHaveCount(3)
   await expect(page.getByRole('meter', { name: '5시간 사용률' })).toHaveAttribute('aria-valuenow', '62')
+  const claude = page.getByRole('region', { name: 'Claude Code' })
+  await expect(claude.getByRole('meter', { name: '주간 사용률' })).toHaveAttribute('aria-valuenow', '33')
   await capture(page, 'home')
   await page.getByRole('button', { name: '지금 새로고침' }).click()
   await page.getByRole('button', { name: '일시 정지' }).click()
@@ -176,7 +186,17 @@ test('weekly-only dashboard, refresh, service and global toggles', async ({ page
   await page.getByRole('switch', { name: 'Claude Code 감시' }).click()
   await expect(page.getByText('감시가 꺼져 있어요')).toBeVisible()
   await page.getByRole('switch', { name: 'Claude Code 감시' }).click()
-  await expect(page.getByRole('meter')).toHaveCount(2)
+  await expect(page.getByRole('meter')).toHaveCount(3)
+})
+test('a missing weekly reading never invents a Claude quota', async ({ page }) => {
+  const sample = fixture()
+  sample.providers.claude.sample!.windows.pop()
+  sample.providers.claude.sample!.available = null
+  await open(page, sample)
+  const claude = page.getByRole('region', { name: 'Claude Code' })
+  await expect(claude.getByRole('meter')).toHaveCount(1)
+  await expect(claude.getByRole('meter')).toHaveAccessibleName('5시간 사용률')
+  await expect(claude.getByText('주간 한도')).toHaveCount(0)
 })
 test('both windows at minimum size and in dark mode', async ({ page }) => {
   const sample = fixture()
@@ -185,9 +205,20 @@ test('both windows at minimum size and in dark mode', async ({ page }) => {
   sample.settings.services.codex.autoSend = true
   sample.settings.services.codex.message = 'test'
   await open(page, sample)
-  await expect(page.getByRole('meter')).toHaveCount(3)
+  await expect(page.getByRole('meter')).toHaveCount(4)
   await capture(page, 'dual')
   await page.setViewportSize({ width: 830, height: 610 })
+  const bars = await page.getByRole('meter').evaluateAll(els =>
+    els.map(el => {
+      const { y, width } = el.getBoundingClientRect()
+      return { y, width, fill: getComputedStyle(el.firstElementChild!).backgroundImage }
+    }),
+  )
+  for (const idx of [0, 1]) {
+    expect(bars[idx].y).toBeCloseTo(bars[idx + 2].y, 0)
+    expect(Math.abs(bars[idx].width - bars[idx + 2].width)).toBeLessThanOrEqual(1)
+    expect(bars[idx].fill).not.toEqual(bars[idx + 2].fill)
+  }
   await capture(page, 'minimum')
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -341,6 +372,7 @@ test('switch to English, translate stored history and switch back without changi
 test('English documentation screenshots, safety controls and compact mode', async ({ page }) => {
   const state = fixture()
   state.settings.language = 'en'
+  state.settings.usageView.codex = 'remaining'
   state.providers.codex.sample!.plan = 'plus'
   state.providers.codex.sample!.windows.unshift({ period: 'fiveHour', used: 86, resetsAt: at + 840 })
   state.update.configured = true
@@ -391,4 +423,109 @@ test('English connection warning and trust confirmation', async ({ page }) => {
   await expectEnglish(page)
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('button', { name: 'Connect folder' })).toBeVisible()
+})
+
+test('Mac wake requires a separate saved choice and session approval', async ({ page }) => {
+  await page.setViewportSize({ width: 830, height: 610 })
+  await open(page)
+  await page.getByRole('button', { name: '환경설정' }).click()
+  const wake = page.getByRole('switch', { name: '한도 초기화 시 깨우기' })
+  const lid = page.getByRole('switch', { name: '덮개 닫힘 보조' })
+  await expect(wake).not.toBeChecked()
+  await expect(lid).toHaveCount(0)
+  await wake.click()
+  await expect(lid).not.toBeChecked()
+  await lid.click()
+  const permission = page.getByRole('button', { name: '이번 실행 승인' })
+  await expect(permission).toBeDisabled()
+  await page.getByRole('button', { name: '변경사항 저장' }).click()
+  await permission.click()
+  await expect(page.getByRole('dialog')).toContainText('관리자 승인')
+  await page.keyboard.press('Escape')
+  await permission.click()
+  await page.getByRole('button', { name: '관리자 승인 요청' }).click()
+  await expect(page.getByText(/다음 깨우기 요청/)).toBeVisible()
+  await wake.evaluate(b => b.scrollIntoView({ block: 'start' }))
+  await capture(page, 'wake-mac')
+  await wake.click()
+  await wake.click()
+  await expect(lid).not.toBeChecked()
+})
+test('Windows power settings and recovery text do not offer a Mac helper', async ({ page }) => {
+  const state = fixture()
+  state.settings.language = 'en'
+  state.settings.wakeForSend = true
+  state.wake = { mac: false, authorized: true, scheduledAt: null, holding: false, failed: true }
+  await open(page, state)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('switch', { name: 'Wake for auto-send' })).toBeChecked()
+  await expect(page.getByText(/Fast Startup/)).toBeVisible()
+  await expect(page.getByText(/wake request failed/)).toBeVisible()
+  await expect(page.getByText(/Closed-lid assist|Allow this session/)).toHaveCount(0)
+  await expectEnglish(page)
+})
+
+test('independent quota displays update both Codex windows and preserve time and rules', async ({
+  page,
+}) => {
+  const sample = fixture()
+  sample.providers.codex.sample!.windows.unshift({ period: 'fiveHour', used: 86, resetsAt: at + 840 })
+  await open(page, sample)
+  const claude = page.getByRole('region', { name: 'Claude Code' })
+  const codex = page.getByRole('region', { name: 'Codex' })
+  await claude.getByRole('button', { name: '잔여량', exact: true }).click()
+  await expect(claude.getByRole('meter', { name: '5시간 잔여량' })).toHaveAttribute(
+    'aria-valuenow',
+    '38',
+  )
+  await expect(claude.getByRole('meter', { name: '주간 잔여량' })).toHaveAttribute('aria-valuenow', '67')
+  await expect(codex.getByRole('meter', { name: '5시간 사용률' })).toHaveAttribute('aria-valuenow', '86')
+  await expect(claude.getByText('2시간 4분 남음')).toBeVisible()
+  await codex.getByRole('button', { name: '잔여량', exact: true }).click()
+  await expect(codex.getByRole('meter', { name: '5시간 잔여량' })).toHaveAttribute('aria-valuenow', '14')
+  await expect(codex.getByRole('meter', { name: '주간 잔여량' })).toHaveAttribute('aria-valuenow', '63')
+  await expect(codex.getByRole('meter').last().locator('div')).toHaveAttribute('style', /63%/)
+  await claude.getByRole('button', { name: '사용량', exact: true }).click()
+  await expect(claude.getByRole('meter', { name: '5시간 사용률' })).toHaveAttribute(
+    'aria-valuenow',
+    '62',
+  )
+  await expect(claude.getByRole('meter', { name: '주간 사용률' })).toHaveAttribute('aria-valuenow', '33')
+  await page.getByRole('button', { name: '환경설정' }).click()
+  await page.getByRole('button', { name: '대시보드' }).click()
+  await expect(codex.getByRole('button', { name: '잔여량', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await capture(page, 'quota-ko')
+  for (const width of [830, 980, 981, 1080]) {
+    await page.setViewportSize({ width, height: 610 })
+    await expect(claude.getByRole('heading')).toHaveCount(1)
+    expect(
+      await claude
+        .locator('h2')
+        .evaluate(el => el.clientHeight < 30 && el.scrollWidth <= el.clientWidth + 1),
+    ).toBeTruthy()
+    if (width === 830) await capture(page, 'quota-compact')
+  }
+})
+test('percentage boundaries keep zero and full accurate in English', async ({ page }) => {
+  const sample = fixture()
+  sample.settings.language = 'en'
+  sample.settings.usageView.claude = 'remaining'
+  sample.providers.claude.sample!.windows[0].used = 100
+  sample.providers.codex.sample!.windows[0].used = 0
+  await open(page, sample)
+  await expect(page.getByRole('meter', { name: '5-hour remaining quota' })).toHaveAttribute(
+    'aria-valuenow',
+    '0',
+  )
+  await page
+    .getByRole('group', { name: 'Codex usage display' })
+    .getByRole('button', { name: 'Left' })
+    .click()
+  await expect(
+    page.getByRole('region', { name: 'Codex' }).getByRole('meter', { name: 'Weekly remaining quota' }),
+  ).toHaveAttribute('aria-valuenow', '100')
+  await expectEnglish(page)
 })

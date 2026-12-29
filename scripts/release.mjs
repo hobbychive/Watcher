@@ -1,5 +1,5 @@
 // Local release helper. CI may supply the same Tauri signing variables from secrets.
-import { existsSync, readFileSync, mkdirSync, copyFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, mkdirSync, copyFileSync } from 'node:fs'
 import { resolve, join, delimiter, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
@@ -80,3 +80,24 @@ if (target === 'x86_64-pc-windows-gnullvm' && process.platform === 'darwin') {
 }
 args.push('--config', JSON.stringify(config), '--', '--locked')
 execFileSync(process.execPath, args, { env, stdio: 'inherit' })
+
+// Tauri embeds Vite's output separately for each architecture. If another
+// build empties dist at that moment a signed binary can have no UI at all.
+const assets = readdirSync('dist/assets').filter(name => /\.(js|css|woff2)$/.test(name))
+if (!assets.some(name => name.endsWith('.js')) || !assets.some(name => name.endsWith('.css'))) {
+  throw new Error('Frontend assets are missing. Run one release build at a time.')
+}
+const targets =
+  target === 'universal-apple-darwin' ? ['aarch64-apple-darwin', 'x86_64-apple-darwin'] : [target]
+for (const arch of targets) {
+  const windows = arch ? arch.includes('windows') : process.platform === 'win32'
+  const root = env.CARGO_TARGET_DIR || 'src-tauri/target'
+  const binary = join(root, arch || '', 'release', windows ? 'watcher.exe' : 'watcher')
+  const bytes = readFileSync(binary)
+  for (const name of assets) {
+    if (!bytes.includes('assets/' + name)) {
+      throw new Error(`Missing ${name} in ${binary}. Rebuild before publishing.`)
+    }
+  }
+  console.log(`Verified ${assets.length} frontend assets in ${binary}.`)
+}

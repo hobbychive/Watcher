@@ -20,6 +20,7 @@ import {
   timeOfDay,
   type Dashboard,
   type Quota,
+  type UsageView,
   type Route,
   type Service,
 } from './types'
@@ -33,11 +34,13 @@ type HomeProps = {
   go: (p: Route, service?: Service) => void
   pause: () => void
   toggle: (s: Service) => void
+  setUsageView: (s: Service, view: UsageView) => void
   refresh: (s?: Service) => void
   connect: () => void
 }
 
-function Gauge({ quota, service, at }: { quota: Quota; service: Service; at: number }) {
+type DisplayQuota = Quota & { percent: number; view: UsageView }
+function Gauge({ quota, service, at }: { quota: DisplayQuota; service: Service; at: number }) {
   const { t, remaining, deadline } = useLocale()
   const color = service === 'claude' ? ['#F6A57C', '#DA6844'] : ['#9587FF', '#6556DE']
   const id = service + quota.period
@@ -48,8 +51,10 @@ function Gauge({ quota, service, at }: { quota: Quota; service: Service; at: num
         role="meter"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label={t('usage', { period: t(quota.period) })}
-        aria-valuenow={quota.used}
+        aria-label={t(quota.view === 'remaining' ? 'remainingQuota' : 'usage', {
+          period: t(quota.period),
+        })}
+        aria-valuenow={quota.percent}
       >
         <svg viewBox="0 0 120 120" aria-hidden>
           <defs>
@@ -66,17 +71,17 @@ function Gauge({ quota, service, at }: { quota: Quota; service: Service; at: num
             fill="none"
             strokeWidth="10"
             strokeLinecap="round"
-            stroke={quota.used ? 'url(#' + id + ')' : 'transparent'}
+            stroke={quota.percent ? 'url(#' + id + ')' : 'transparent'}
             transform="rotate(-90 60 60)"
-            strokeDasharray={(quota.used / 100) * 333.009 + ' 333.009'}
+            strokeDasharray={(quota.percent / 100) * 333.009 + ' 333.009'}
           />
         </svg>
         <div className="gauge-content">
           <strong>
-            {quota.used}
+            {quota.percent}
             <span>%</span>
           </strong>
-          <span>{t('used')}</span>
+          <span>{t(quota.view)}</span>
         </div>
       </div>
       <div className="countdown">
@@ -91,7 +96,7 @@ function Gauge({ quota, service, at }: { quota: Quota; service: Service; at: num
   )
 }
 
-function LimitBars({ quotas, at }: { quotas: Quota[]; at: number }) {
+function LimitBars({ quotas, at }: { quotas: DisplayQuota[]; at: number }) {
   const { t, remaining, deadline } = useLocale()
   return (
     <div className="flex flex-col dual-limits">
@@ -100,21 +105,22 @@ function LimitBars({ quotas, at }: { quotas: Quota[]; at: number }) {
           <div className="flex items-baseline justify-between">
             <strong>{t('limit', { period: t(w.period) })}</strong>
             <b>
-              {w.used}% <span>{t('used')}</span>
+              {w.percent}% <span>{t(w.view)}</span>
             </b>
           </div>
           <div
             role="meter"
-            aria-label={t('usage', { period: t(w.period) })}
+            aria-label={t(w.view === 'remaining' ? 'remainingQuota' : 'usage', { period: t(w.period) })}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={w.used}
+            aria-valuenow={w.percent}
             className="bar-track"
           >
-            <div style={{ width: w.used + '%' }} />
+            <div style={{ width: w.percent + '%' }} />
           </div>
           <div className="bar-note flex items-center justify-between">
-            <span>
+            <span className="inline-flex items-center gap-1">
+              <Clock3 size={12} aria-hidden />
               {w.resetsAt ? t('resets', { time: deadline(w.resetsAt, at) }) : t('unknownReset')}
             </span>
             <span>{remaining(w.resetsAt, at)}</span>
@@ -131,7 +137,14 @@ function ServiceCard(props: HomeProps & { service: Service }) {
   const status = data.providers[service]
   const rule = data.settings.services[service]
   const { sample, error, busy, needsTrust } = status
-  const windows = sample?.windows.filter(w => service === 'codex' || w.period === 'fiveHour') ?? []
+  const view = data.settings.usageView[service]
+  const windows = (sample?.windows ?? [])
+    .map(w => ({
+      ...w,
+      view,
+      percent: view === 'remaining' ? 100 - w.used : w.used,
+    }))
+    .sort((a, b) => Number(a.period === 'weekly') - Number(b.period === 'weekly'))
   const title = names[service]
   const paused = data.settings.paused
   const sending = rule.autoSend && rule.monitor && !paused && !data.cleanupWarning
@@ -142,14 +155,37 @@ function ServiceCard(props: HomeProps & { service: Service }) {
   return (
     <section aria-label={title} className={'panel provider ' + service}>
       <div className="provider-top flex items-center gap-3">
-        <ProviderIcon service={service} />
+        <div className="relative shrink-0">
+          <ProviderIcon service={service} />
+          {busy && (
+            <span className="card-busy">
+              <LoaderCircle className="spin" size={13} aria-label={t('reading')} />
+            </span>
+          )}
+        </div>
         <div className="provider-title min-w-0 grow">
           <h2>{title}</h2>
           <p className="truncate" title={plan}>
             {sample ? plan + ' · v' + sample.version : rule.monitor ? t('cli') : t('monitorOff')}
           </p>
         </div>
-        {busy && <LoaderCircle className="spin muted" size={16} aria-label={t('reading')} />}
+        {rule.monitor && sample && (
+          <div className="usage-view" role="group" aria-label={t('viewGroup', { service: title })}>
+            {(['used', 'remaining'] as const).map(mode => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={view === mode}
+                disabled={saving}
+                onClick={() => {
+                  if (view !== mode) props.setUsageView(service, mode)
+                }}
+              >
+                {t(mode === 'used' ? 'viewUsed' : 'viewRemaining')}
+              </button>
+            ))}
+          </div>
+        )}
         <Toggle
           name={t('monitor', { service: title })}
           checked={rule.monitor}

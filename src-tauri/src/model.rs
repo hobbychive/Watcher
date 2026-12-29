@@ -113,6 +113,24 @@ pub enum Theme {
     Dark,
 }
 
+// Presentation only. Keeping this outside Rule preserves armed baselines and
+// prevents a display change from invalidating an in-flight delivery.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UsageView {
+    #[default]
+    Used,
+    Remaining,
+}
+impl UsageView {
+    pub fn percent(self, used: u8) -> u8 {
+        match self {
+            Self::Used => used,
+            Self::Remaining => 100u8.saturating_sub(used),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -120,8 +138,11 @@ pub struct Settings {
     pub interval: i64,
     pub notifications: bool,
     pub theme: Theme,
+    pub usage_view: Pair<UsageView>,
     pub language: crate::i18n::Language,
     pub auto_update: bool,
+    pub wake_for_send: bool,
+    pub lid_assist: bool,
     pub update_url: String,
     pub services: Pair<Rule>,
 }
@@ -134,8 +155,11 @@ impl Default for Settings {
             interval: 300,
             notifications: false,
             theme: Theme::System,
+            usage_view: Pair::default(),
             language: Default::default(),
             auto_update: false,
+            wake_for_send: false,
+            lid_assist: false,
             update_url: String::new(),
             services,
         }
@@ -147,7 +171,7 @@ impl Settings {
             return Err("조회 간격을 확인하세요.".into());
         }
         if !self.update_url.is_empty() {
-            let u = tauri::Url::parse(&self.update_url)
+            let u = url::Url::parse(&self.update_url)
                 .map_err(|_| "업데이트 주소가 올바르지 않습니다.")?;
             if u.scheme() != "https"
                 || !u.has_host()

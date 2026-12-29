@@ -698,3 +698,102 @@ fn graceful_stop_closes_the_dispatch_gate() {
     assert!(e.begin(Service::Claude, true, false, 1000).is_none());
     assert!(e.prepare(base.path()).is_err());
 }
+
+#[cfg(feature = "desktop")]
+#[test]
+fn wake_retry_obeys_rules_and_stops_after_three_minutes() {
+    let mut t = Tracker::default();
+    observe(&mut t, reading(900, vec![five(65, 1000), weekly(7, 6000)]));
+    assert_eq!(t.wake_deadline(&rule(), 925), Some(1000));
+    assert_eq!(
+        t.wake_deadline(
+            &Rule {
+                exhausted_only: true,
+                ..rule()
+            },
+            925
+        ),
+        None
+    );
+    assert_eq!(
+        t.wake_deadline(
+            &Rule {
+                five_hour: false,
+                ..rule()
+            },
+            925
+        ),
+        Some(6000)
+    );
+    t.failure(1006, "network".into(), 300);
+    t.shorten_wake_retry(&rule(), 1006);
+    assert_eq!(t.status.next_check, Some(1026));
+    t.failure(1190, "network".into(), 300);
+    t.shorten_wake_retry(&rule(), 1190);
+    assert!(t.status.next_check.unwrap() > 1210);
+    assert_eq!(t.wake_deadline(&rule(), 1190), Some(6000));
+    let r = reading(1200, vec![five(0, 19200), weekly(7, 6000)]);
+    assert_eq!(observe(&mut t, r).ready.len(), 1);
+    assert!(
+        observe(&mut t, reading(1204, vec![five(0, 19200), weekly(7, 6000)]))
+            .ready
+            .is_empty()
+    );
+}
+
+#[cfg(feature = "desktop")]
+#[test]
+fn a_pending_message_can_wake_for_a_blocking_unselected_limit() {
+    let mut t = Tracker::default();
+    let c = Rule {
+        weekly: false,
+        ..rule()
+    };
+    t.observe(
+        Service::Claude,
+        reading(900, vec![five(100, 1000), weekly(100, 6000)]),
+        &c,
+        300,
+    );
+    let changes = t.observe(
+        Service::Claude,
+        reading(1005, vec![five(0, 19000), weekly(100, 6000)]),
+        &c,
+        300,
+    );
+    assert!(changes.ready.is_empty());
+    assert_eq!(t.wake_deadline(&c, 1010), Some(6000));
+    t.disarm();
+    assert_eq!(t.wake_deadline(&c, 1010), None);
+}
+
+#[test]
+fn presentation_only_edits_persist_and_do_not_disarm_a_reset() {
+    let root = folder();
+    let mut e = configured(&root, rule());
+    tick(&mut e, reading(900, vec![five(100, 1000)]));
+    let c = check(&mut e);
+    let mut cfg = e.data.settings.clone();
+    cfg.usage_view.codex = UsageView::Remaining;
+    e.save(cfg, e.revision).unwrap();
+    assert!(e.still_current(&c));
+    assert_eq!(
+        e.status(Service::Codex).sample.unwrap().windows[0].used,
+        100
+    );
+    assert!(e
+        .complete(&c, Ok(reading(1005, vec![five(0, 19000)])))
+        .unwrap()
+        .delivery
+        .is_some());
+    drop(e);
+    let views = create_engine(root.path()).data.settings.usage_view;
+    assert_eq!(views.claude, UsageView::Used);
+    assert_eq!(views.codex, UsageView::Remaining);
+    assert_eq!(views.codex.percent(100), 0);
+    assert_eq!(views.codex.percent(0), 100);
+    assert_eq!(
+        serde_json::from_str::<Settings>("{}").unwrap().usage_view,
+        Pair::default()
+    );
+}

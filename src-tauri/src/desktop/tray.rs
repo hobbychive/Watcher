@@ -1,5 +1,9 @@
 use super::{quit_watcher, schedule, show, Desktop};
-use crate::{engine::Engine, i18n::Language, model::Service};
+use crate::{
+    engine::Engine,
+    i18n::Language,
+    model::{Service, UsageView},
+};
 use muda::{Menu, MenuItem, PredefinedMenuItem};
 use std::cell::OnceCell;
 use tauri::{tray::TrayIconBuilder, AppHandle, Emitter, Manager};
@@ -89,12 +93,23 @@ fn detail(e: &Engine, service: Service) -> String {
         "조회 중…".to_owned()
     } else if s.error.is_some() {
         "확인 필요".to_owned()
-    } else if let Some(reading) = s.sample {
+    } else if let Some(mut reading) = s.sample {
+        let view = *cfg.usage_view.get(service);
+        let unit = cfg.language.tr(match view {
+            UsageView::Used => "사용",
+            UsageView::Remaining => "남음",
+        });
+        reading.windows.sort_by_key(|w| w.period.seconds());
         reading
             .windows
             .iter()
-            .filter(|w| service == Service::Codex || w.period == crate::model::Period::FiveHour)
-            .map(|w| format!("{} {}%", cfg.language.tr(w.period.label()), w.used))
+            .map(|w| {
+                format!(
+                    "{} {}% {unit}",
+                    cfg.language.tr(w.period.label()),
+                    view.percent(w.used)
+                )
+            })
             .collect::<Vec<_>>()
             .join("  ·  ")
     } else {
@@ -162,6 +177,7 @@ pub(super) fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                     }
                 }
                 changed(app);
+                super::sync_power(app);
                 schedule(app, None, false, false);
             }
             "quit" => quit_watcher(app.clone()),
@@ -186,7 +202,7 @@ mod tests {
     use crate::model::{Period, Sample, Window};
 
     #[test]
-    fn localized_usage_keeps_only_the_relevant_windows_and_yields_to_status() {
+    fn localized_usage_shows_both_limits_for_each_service_and_yields_to_status() {
         let dir = tempfile::tempdir().unwrap();
         let mut e = Engine::open(&dir.path().join("test.sqlite3")).unwrap();
         e.data.settings.language = Language::Ko;
@@ -210,10 +226,49 @@ mod tests {
                 ],
             });
         }
-        assert_eq!(detail(&e, Service::Claude), "5시간 7%");
-        assert_eq!(detail(&e, Service::Codex), "5시간 7%  ·  주간 97%");
+        assert_eq!(
+            detail(&e, Service::Claude),
+            "5시간 7% 사용  ·  주간 97% 사용"
+        );
+        assert_eq!(
+            detail(&e, Service::Codex),
+            "5시간 7% 사용  ·  주간 97% 사용"
+        );
+        e.data.settings.usage_view.codex = UsageView::Remaining;
+        assert_eq!(
+            detail(&e, Service::Codex),
+            "5시간 93% 남음  ·  주간 3% 남음"
+        );
+        assert_eq!(
+            detail(&e, Service::Claude),
+            "5시간 7% 사용  ·  주간 97% 사용"
+        );
         e.data.settings.language = Language::En;
-        assert_eq!(detail(&e, Service::Codex), "5-hour 7%  ·  Weekly 97%");
+        assert_eq!(
+            detail(&e, Service::Claude),
+            "5-hour 7% used  ·  Weekly 97% used"
+        );
+        e.data.settings.usage_view.claude = UsageView::Remaining;
+        let sample = e.data.trackers.claude.status.sample.as_mut().unwrap();
+        sample.windows.reverse();
+        assert_eq!(
+            detail(&e, Service::Claude),
+            "5-hour 93% left  ·  Weekly 3% left"
+        );
+        e.data
+            .trackers
+            .claude
+            .status
+            .sample
+            .as_mut()
+            .unwrap()
+            .windows
+            .pop();
+        assert_eq!(detail(&e, Service::Claude), "Weekly 3% left");
+        assert_eq!(
+            detail(&e, Service::Codex),
+            "5-hour 93% left  ·  Weekly 3% left"
+        );
         e.data.settings.services.codex.monitor = false;
         assert_eq!(detail(&e, Service::Codex), "Monitoring off");
         e.data.settings.paused = true;

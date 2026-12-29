@@ -1,6 +1,7 @@
 export type Language = 'ko' | 'en'
 export type Service = 'claude' | 'codex'
 export type Period = 'fiveHour' | 'weekly'
+export type UsageView = 'used' | 'remaining'
 export type Route = 'home' | 'rules' | 'history' | 'settings'
 export const services = ['claude', 'codex'] as const
 export const names: Record<Service, string> = { claude: 'Claude Code', codex: 'Codex' }
@@ -43,7 +44,10 @@ export type Settings = {
   interval: number
   notifications: boolean
   theme: 'light' | 'dark' | 'system'
+  usageView: Record<Service, UsageView>
   autoUpdate: boolean
+  wakeForSend: boolean
+  lidAssist: boolean
   updateUrl: string
   services: Record<Service, Rule>
 }
@@ -60,6 +64,13 @@ export type Dashboard = {
   providers: Record<Service, Status>
   history: Activity[]
   autoStart: boolean | null
+  wake: {
+    mac: boolean
+    authorized: boolean
+    scheduledAt: number | null
+    holding: boolean
+    failed: boolean
+  }
   version: string
   workspace: string
   update: {
