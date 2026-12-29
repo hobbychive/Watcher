@@ -1,0 +1,9 @@
+* text=auto
+*.png binary
+*.icns binary
+*.ico binary
+# Preserve license and notice formatting from upstream distributions.
+third-party/*.txt -text -whitespace linguist-vendored
+src-tauri/THIRD-PARTY-NOTICES.txt -text -whitespace linguist-generated
+package-lock.json linguist-generated
+src-tauri/Cargo.lock linguist-generated

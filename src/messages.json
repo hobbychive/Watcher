@@ -1,0 +1,279 @@
+{
+  "home": ["대시보드", "Dashboard"],
+  "rules": ["자동 전송", "Auto-send"],
+  "history": ["활동 기록", "Activity"],
+  "settings": ["환경설정", "Settings"],
+  "desktopOnly": ["Watcher 데스크톱 앱에서 열어 주세요.", "Open Watcher in the desktop app."],
+  "reconnect": ["다시 연결", "Reconnect"],
+  "quitting": ["Watcher 종료 준비 중", "Quitting Watcher"],
+  "finishing": [
+    "진행 중인 조회와 전송을 마치고 임시 파일을 정리한 뒤 종료합니다.",
+    "Finishing current checks and deliveries, then cleaning up temporary files."
+  ],
+  "unsaved": ["저장하지 않은 변경사항이 있어요", "Unsaved changes"],
+  "leaveWarning": [
+    "이동하면 작성 중인 변경사항을 잃게 됩니다.",
+    "Leaving this page will discard your edits."
+  ],
+  "discard": ["저장하지 않고 이동", "Discard changes"],
+  "saved": ["변경사항을 저장했습니다.", "Changes saved."],
+  "navigation": ["메인 메뉴", "Main navigation"],
+  "watching": ["감시 중", "Monitoring"],
+  "paused": ["일시 정지됨", "Paused"],
+  "monitorOff": ["감시 꺼짐", "Monitoring off"],
+  "attention": ["연결 확인 필요", "Needs attention"],
+  "cleaned": ["전송용 임시 폴더를 정리했습니다.", "Temporary folders removed."],
+  "retryClean": ["정리 다시 시도", "Retry cleanup"],
+  "suspended": ["정리될 때까지 새 자동 전송을 멈춥니다.", "Auto-send is paused until cleanup succeeds."],
+  "stale": ["다른 곳에서 설정이 바뀌었습니다.", "Settings changed elsewhere."],
+  "reload": ["최신 설정 다시 불러오기", "Reload settings"],
+  "connectClaude": ["Claude Code에 폴더 연결", "Connect a folder to Claude Code"],
+  "trustIntro": [
+    "Claude Code가 사용량을 보여 주려면 아래 전용 빈 폴더를 신뢰해야 합니다.",
+    "Claude Code needs permission to trust this empty folder to show usage."
+  ],
+  "trustNotice": [
+    "연결하면 이 폴더에 대한 Claude Code의 신뢰 요청을 승인하고 안전 모드에서 /usage를 조회합니다. 기존 프로젝트는 사용하지 않습니다.",
+    "Connecting approves this folder in Claude Code and opens /usage in safe mode. Watcher leaves your existing projects alone."
+  ],
+  "trustAction": ["이 폴더 신뢰 및 연결", "Trust and connect"],
+  "clearActivity": ["활동 기록을 모두 지울까요?", "Clear all activity?"],
+  "clearNotice": [
+    "필터와 관계없이 Watcher에 표시되는 모든 활동 기록이 삭제됩니다. CLI 대화, 메시지 설정과 중복 방지 기록은 유지됩니다.",
+    "This clears all Watcher activity, including filtered entries. CLI conversations, saved messages and duplicate prevention records stay intact."
+  ],
+  "clear": ["기록 삭제", "Clear activity"],
+  "cleared": ["활동 기록을 지웠습니다.", "Activity cleared."],
+  "dismiss": ["알림 닫기", "Dismiss notification"],
+  "close": ["닫기", "Close"],
+  "cancel": ["취소", "Cancel"],
+  "save": ["변경사항 저장", "Save changes"],
+  "connected": ["연결", "Connection"],
+  "reset": ["초기화", "Reset"],
+  "sent": ["전송", "Sent"],
+  "error": ["오류", "Error"],
+  "config": ["설정", "Settings"],
+  "info": ["안내", "Info"],
+  "noResults": ["조건에 맞는 기록이 없어요", "No matching activity"],
+  "noHistory": ["아직 활동 기록이 없어요", "No activity yet"],
+  "noHistoryHint": [
+    "CLI 연결, 한도 초기화와 메시지 전송 내역이 이곳에 표시됩니다.",
+    "CLI connections, resets and delivery events will appear here."
+  ],
+  "historyHint": [
+    "최근 500건을 이 기기에 저장합니다. 메시지 본문은 기록하지 않습니다.",
+    "The latest 500 events stay on this device. Message content is excluded."
+  ],
+  "search": ["기록 검색", "Search activity"],
+  "serviceFilter": ["서비스 필터", "Filter by service"],
+  "allServices": ["모든 서비스", "All services"],
+  "kindFilter": ["유형 필터", "Filter by type"],
+  "allKinds": ["모든 유형", "All types"],
+  "fiveHour": ["5시간", "5-hour"],
+  "weekly": ["주간", "Weekly"],
+  "usage": ["{period} 사용률", "{period} usage"],
+  "limit": ["{period} 한도", "{period} limit"],
+  "used": ["사용", "used"],
+  "resets": ["{time} 초기화", "Resets {time}"],
+  "unknownReset": ["초기화 시각 미정", "Reset time unknown"],
+  "cli": ["CLI 연결", "CLI connection"],
+  "reading": ["조회 중", "Checking"],
+  "monitor": ["{service} 감시", "Monitor {service}"],
+  "disabled": ["감시가 꺼져 있어요", "Monitoring is off"],
+  "switchHint": [
+    "오른쪽 위 스위치로 다시 시작할 수 있습니다.",
+    "Use the switch above to start monitoring."
+  ],
+  "connect": ["폴더 연결", "Connect folder"],
+  "retry": ["다시 시도", "Try again"],
+  "cliSettings": ["CLI 설정", "CLI settings"],
+  "pausedAll": ["전체 감시 일시 정지", "All monitoring paused"],
+  "checking": ["사용량을 확인하고 있습니다", "Checking usage"],
+  "lastSuccess": ["마지막 성공 {time}", "Last success {time}"],
+  "pending": [
+    "초기화 감지 · 사용 가능 여부 확인 후 전송합니다.",
+    "Reset detected. Waiting for all limits to be available."
+  ],
+  "reached": ["사용 한도에 도달했습니다.", "Usage limit reached."],
+  "unknown": [
+    "사용 가능 여부가 불분명해 전송을 보류합니다.",
+    "Auto-send is on hold until availability is confirmed."
+  ],
+  "unreported": [
+    "선택한 한도가 현재 계정에 표시되지 않습니다.",
+    "This account doesn’t report the selected limit."
+  ],
+  "serviceRules": ["{service} 자동 전송 설정", "{service} auto-send settings"],
+  "on": ["켜짐", "On"],
+  "pause": ["일시 정지", "Pause"],
+  "off": ["꺼짐", "Off"],
+  "pausedHint": ["감시와 자동 전송이 일시 정지되었습니다.", "Monitoring and auto-send are paused."],
+  "startHint": ["서비스별 스위치로 감시를 시작하세요.", "Turn on a service to start monitoring."],
+  "lastCheck": ["마지막 조회 {time}", "Last checked {time}"],
+  "firstCheck": ["첫 조회 준비 중", "Preparing first check"],
+  "intervalNote": ["{minutes}분 간격", "Every {minutes} min"],
+  "refresh": ["지금 새로고침", "Refresh now"],
+  "resume": ["감시 재시작", "Resume"],
+  "recent": ["최근 활동", "Recent activity"],
+  "viewAll": ["전체 보기", "View all"],
+  "enableQuestion": ["자동 전송을 켤까요?", "Enable auto-send?"],
+  "enableNotice": [
+    "{services}에서 선택한 한도가 초기화되고 다시 사용할 수 있을 때 새 메시지를 한 번 보냅니다.",
+    "Watcher will send one new message to {services} each time a selected limit resets and the service is available."
+  ],
+  "tokenNotice": [
+    "전송과 응답은 구독 사용량을 소모합니다. 기존 대화를 이어가거나 작업을 실행하지 않습니다.",
+    "Messages and responses count toward your subscription usage. Watcher starts a fresh conversation and does not resume previous tasks."
+  ],
+  "enable": ["켜고 저장", "Enable and save"],
+  "rulesHint": [
+    "한도가 초기화되면 선택한 CLI에 새 메시지를 보냅니다.",
+    "Send a new message to the selected CLI after a usage reset."
+  ],
+  "services": ["서비스 선택", "Select service"],
+  "autoOn": ["자동 전송 켜짐", "Auto-send enabled"],
+  "serviceAuto": ["{service} 자동 전송", "{service} auto-send"],
+  "monitorRequired": ["감시가 켜져 있을 때만 작동합니다.", "Requires active monitoring."],
+  "notWatching": [
+    "감시가 멈춰 있어요. 대시보드에서 감시를 켜면 전송을 시작합니다.",
+    "Monitoring is off. Turn it on from the dashboard to start sending."
+  ],
+  "targets": ["초기화 감지 대상", "Send after these resets"],
+  "onlyWeekly": [
+    "현재 계정은 주간 한도만 표시됩니다. 제공되는 한도만 감지합니다.",
+    "This account currently reports only the weekly limit. Watcher tracks the limits it receives."
+  ],
+  "bothLimits": [
+    "다른 한도가 남아 있어야 전송합니다. 동시에 초기화되면 한 번만 보냅니다.",
+    "All limits must have capacity. Simultaneous resets trigger a single message."
+  ],
+  "claudeGate": [
+    "5시간 한도 회복 시 주간 잔여량도 확인합니다.",
+    "Watcher also checks the weekly limit before sending."
+  ],
+  "message": ["전송할 메시지", "Message"],
+  "messageHint": ["새 대화로 보낼 문구를 입력하세요.", "Enter a message for a new conversation."],
+  "invalidRule": [
+    "{service}의 한도와 메시지를 확인하세요. /로 시작하는 명령어는 보낼 수 없습니다.",
+    "Check the {service} limit and message. A message can’t start with a slash."
+  ],
+  "exhausted": ["100% 소진 후에만 전송", "Only after reaching 100%"],
+  "exhaustedHint": [
+    "끄면 일부만 사용한 한도가 초기화돼도 전송합니다.",
+    "Turn this off to send after a partially used limit resets."
+  ],
+  "forget": ["한 번만 전송하고 문구 삭제", "Send once and clear the message"],
+  "forgetHint": [
+    "시도 후 자동 전송을 끕니다. 성공이 확인될 때만 저장한 문구를 지웁니다.",
+    "Auto-send turns off after one attempt. Saved text is cleared only after confirmed success."
+  ],
+  "cleanup": ["전송 내역 자동 정리", "Automatic cleanup"],
+  "always": ["항상 켜짐", "Always on"],
+  "cleanupIntro": [
+    "CLI 대화 저장을 끄고 전송마다 새 임시 폴더를 만듭니다. 전송 후에는 Watcher가 만든 폴더인지 확인하고 그 안의 파일만 정리합니다.",
+    "Watcher disables CLI conversation history and creates a new temporary folder for each delivery. It verifies ownership before removing the folder and its contents."
+  ],
+  "cleanupScope": [
+    "메시지와 응답은 활동 기록에 남기지 않습니다. 저장한 문구는 이 기기에 보관하며, CLI 공용 파일과 서버·조직 기록은 건드리지 않습니다.",
+    "Activity excludes prompts and replies. Saved text stays on this device. Cleanup leaves shared CLI files, provider records and organization logs untouched."
+  ],
+  "record": ["전송 성공 표시 남기기", "Show successful deliveries"],
+  "recordHint": [
+    "활동 기록에 서비스와 시각만 남깁니다. 오류와 초기화 기록은 유지합니다.",
+    "Shows the service and time in Activity. Errors and resets are always recorded."
+  ],
+  "settingsHint": [
+    "이 기기의 감시 방식과 실행 환경을 관리합니다.",
+    "Manage how Watcher runs on this device."
+  ],
+  "general": ["일반", "General"],
+  "language": ["언어", "Language"],
+  "languageHint": [
+    "언어를 미리 보고 변경사항을 저장하세요.",
+    "Preview the language, then save your changes."
+  ],
+  "interval": ["사용량 조회 간격", "Check interval"],
+  "intervalHint": [
+    "예정된 초기화 시각이 오면 한 번 더 확인합니다.",
+    "Watcher also checks just after a scheduled reset."
+  ],
+  "minutes": ["{value}분", "{value} min"],
+  "launch": ["로그인 시 자동 시작", "Start at login"],
+  "launchPermission": [
+    "운영체제의 로그인 항목 권한을 확인하세요.",
+    "Check permission to manage login items."
+  ],
+  "launchHint": [
+    "창을 열지 않고 감시를 시작합니다. 변경 즉시 적용됩니다.",
+    "Start in the background without opening a window. Takes effect immediately."
+  ],
+  "launchEnabled": ["자동 시작을 켰습니다.", "Start at login enabled."],
+  "launchDisabled": ["자동 시작을 껐습니다.", "Start at login disabled."],
+  "notifications": ["시스템 알림", "System notifications"],
+  "notificationHint": [
+    "한도 초기화와 전송 결과를 알려 줍니다.",
+    "Get notified about resets and deliveries."
+  ],
+  "theme": ["화면 테마", "Appearance"],
+  "system": ["시스템 설정", "System"],
+  "light": ["라이트", "Light"],
+  "dark": ["다크", "Dark"],
+  "detect": ["자동 탐색으로 복원", "Use auto-detection"],
+  "executable": [
+    "자동 탐색 · {name} 실행 파일의 전체 경로",
+    "Auto-detect or enter the full path to {name}"
+  ],
+  "pathNote": [
+    "해당 CLI에서 먼저 구독 계정으로 로그인하세요. 실행 경로를 바꾸면 안전을 위해 해당 서비스의 자동 전송이 꺼집니다.",
+    "Sign in to each CLI with your subscription account. Changing a path turns off auto-send for that service."
+  ],
+  "updates": ["업데이트", "Updates"],
+  "unsigned": [
+    "업데이트 서명 키가 없는 개발 빌드입니다.",
+    "This development build has no update signing key."
+  ],
+  "noFeed": ["배포 주소가 설정되지 않았습니다.", "No update feed configured."],
+  "updateBusy": ["업데이트를 확인하고 있습니다.", "Checking for updates…"],
+  "versionReady": ["새 버전 {version}을 설치할 수 있습니다.", "Version {version} is available."],
+  "latest": ["현재 최신 버전입니다. · {time}", "Up to date · {time}"],
+  "verifiedUpdates": [
+    "서명이 확인된 버전만 설치합니다.",
+    "Watcher verifies the signature before installing."
+  ],
+  "updateQuestion": ["업데이트를 설치할까요?", "Install this update?"],
+  "updateNotice": [
+    "서명을 확인한 후 Watcher를 업데이트하고 재시작합니다.",
+    "Watcher will verify the signature, install the update and restart."
+  ],
+  "installRestart": ["설치 및 재시작", "Install and restart"],
+  "install": ["설치", "Install"],
+  "checkUpdates": ["업데이트 확인", "Check for updates"],
+  "autoUpdate": ["새 버전 자동 확인", "Check for updates automatically"],
+  "autoUpdateHint": [
+    "하루에 한 번 확인합니다. 설치는 직접 승인합니다.",
+    "Check once a day. Installation requires your approval."
+  ],
+  "feed": ["업데이트 배포 주소", "Update feed"],
+  "feedLabel": ["배포 주소", "Feed URL"],
+  "feedPlaceholder": ["HTTPS 업데이트 매니페스트 주소", "HTTPS update manifest URL"],
+  "feedHelp": [
+    "이 빌드에 포함된 공개키와 일치하는 배포본만 사용할 수 있습니다.",
+    "Only updates signed with the matching key are accepted."
+  ],
+  "quitWatcher": ["Watcher 종료", "Quit Watcher"],
+  "quitHint": [
+    "창을 닫아도 감시는 계속됩니다. 앱을 종료하면 다음 실행까지 감시가 멈춥니다.",
+    "Monitoring continues when you close the window. Quit the app to stop it until the next launch."
+  ],
+  "quitQuestion": ["Watcher를 종료할까요?", "Quit Watcher?"],
+  "quitDirty": [
+    "저장하지 않은 변경사항이 사라집니다. 진행 중인 전송과 임시 파일 정리를 마친 후 종료합니다.",
+    "Unsaved changes will be lost. Watcher will finish any delivery and clean up before quitting."
+  ],
+  "quitNotice": [
+    "진행 중인 전송과 임시 파일 정리를 마친 후 감시를 종료합니다.",
+    "Watcher will finish any delivery and clean up before quitting."
+  ],
+  "quit": ["종료", "Quit"],
+  "quitApp": ["앱 종료", "Quit app"]
+}

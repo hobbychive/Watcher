@@ -1,0 +1,700 @@
+use super::{
+    cli::Failure,
+    detector::Tracker,
+    engine::{Check, Engine, Outcome},
+    model::*,
+    private_run::PrivateRun,
+};
+use std::{fs, path::Path};
+use tempfile::TempDir;
+
+fn quota(period: Period, used: u8, at: i64) -> Window {
+    Window {
+        period,
+        used,
+        resets_at: Some(at),
+    }
+}
+fn five(used: u8, t: i64) -> Window {
+    quota(Period::FiveHour, used, t)
+}
+fn weekly(used: u8, t: i64) -> Window {
+    quota(Period::Weekly, used, t)
+}
+fn reading(at: i64, w: Vec<Window>) -> Reading {
+    Reading {
+        account: "owner".into(),
+        sample: Sample {
+            checked_at: at,
+            version: "1.2.3".into(),
+            plan: "sample".into(),
+            available: Some(w.iter().all(|p| p.used < 100)),
+            windows: w,
+        },
+    }
+}
+fn rule() -> Rule {
+    Rule {
+        auto_send: true,
+        message: "private sample".into(),
+        ..Default::default()
+    }
+}
+fn observe(t: &mut Tracker, r: Reading) -> crate::detector::Changes {
+    t.observe(Service::Codex, r, &rule(), 300)
+}
+fn folder() -> TempDir {
+    let base = tempfile::tempdir().unwrap();
+    fs::create_dir(base.path().join("deliveries")).unwrap();
+    base
+}
+fn create_engine(base: &Path) -> Engine {
+    let mut e = Engine::open(&base.join("app.sqlite3")).unwrap();
+    e.recover_runs(base);
+    e
+}
+fn configured(base: &TempDir, rule: Rule) -> Engine {
+    let mut e = create_engine(base.path());
+    let mut settings = e.data.settings.clone();
+    settings.services.codex = rule;
+    e.save(settings, e.revision).unwrap();
+    e
+}
+fn check(e: &mut Engine) -> Check {
+    e.begin(Service::Codex, true, false, 1000).unwrap()
+}
+fn tick(e: &mut Engine, r: Reading) -> Outcome {
+    let c = check(e);
+    let out = e.complete(&c, Ok(r)).unwrap();
+    e.release(c.service, None);
+    out
+}
+
+#[test]
+fn timer_is_not_a_reset() {
+    let mut tracker = Tracker::default();
+    assert!(observe(&mut tracker, reading(900, vec![five(100, 1000)]))
+        .ready
+        .is_empty());
+    assert_eq!(tracker.status.next_check, Some(1005));
+    assert!(observe(&mut tracker, reading(1002, vec![five(100, 1000)]))
+        .ready
+        .is_empty());
+    assert!(observe(&mut tracker, reading(1004, vec![five(10, 1000)]))
+        .ready
+        .is_empty());
+    let new = reading(1006, vec![five(1, 19000)]);
+    assert_eq!(observe(&mut tracker, new).ready.len(), 1);
+    assert!(observe(&mut tracker, reading(1009, vec![five(1, 19000)]))
+        .ready
+        .is_empty());
+}
+#[test]
+fn no_send_if_a_percentage_drops_before_the_deadline() {
+    let mut t = Tracker::default();
+    observe(&mut t, reading(900, vec![weekly(76, 1000)]));
+    let changes = observe(&mut t, reading(950, vec![weekly(3, 1000)]));
+    assert!(changes.ready.is_empty());
+    assert!(changes.resets.is_empty());
+}
+#[test]
+fn no_send_on_unused_or_disappearing_windows() {
+    let mut t = Tracker::default();
+    observe(&mut t, reading(900, vec![five(0, 1000), weekly(44, 1200)]));
+    assert!(observe(&mut t, reading(1050, vec![five(0, 19000)]))
+        .ready
+        .is_empty());
+    assert!(observe(&mut t, reading(1250, vec![])).ready.is_empty());
+}
+#[test]
+fn partial_use_can_trigger_and_100_percent_mode_is_respected() {
+    for exhausted_only in [true, false] {
+        let mut t = Tracker::default();
+        let cfg = Rule {
+            exhausted_only,
+            ..rule()
+        };
+        t.observe(
+            Service::Claude,
+            reading(900, vec![five(45, 1000)]),
+            &cfg,
+            300,
+        );
+        let change = t.observe(
+            Service::Claude,
+            reading(1001, vec![five(0, 19000)]),
+            &cfg,
+            300,
+        );
+        assert_eq!(change.ready.is_empty(), exhausted_only);
+    }
+}
+#[test]
+fn only_selected_reset_can_trigger() {
+    let mut t = Tracker::default();
+    let cfg = Rule {
+        weekly: false,
+        ..rule()
+    };
+    t.observe(
+        Service::Codex,
+        reading(900, vec![weekly(70, 1000)]),
+        &cfg,
+        300,
+    );
+    let change = t.observe(
+        Service::Codex,
+        reading(1001, vec![weekly(0, 80000)]),
+        &cfg,
+        300,
+    );
+    assert_eq!(change.resets.len(), 1);
+    assert!(change.ready.is_empty());
+}
+#[test]
+fn separate_limits_must_both_be_available() {
+    for reverse in [false, true] {
+        let mut t = Tracker::default();
+        let (first, second) = if reverse {
+            (
+                weekly as fn(u8, i64) -> Window,
+                five as fn(u8, i64) -> Window,
+            )
+        } else {
+            (
+                five as fn(u8, i64) -> Window,
+                weekly as fn(u8, i64) -> Window,
+            )
+        };
+        observe(
+            &mut t,
+            reading(900, vec![first(100, 1000), second(100, 2000)]),
+        );
+        let changes = observe(
+            &mut t,
+            reading(1001, vec![second(100, 2000), first(0, 19000)]),
+        );
+        assert_eq!(changes.resets.len(), 1);
+        assert!(changes.ready.is_empty() && t.status.pending);
+        let now_ready = observe(
+            &mut t,
+            reading(2001, vec![first(0, 19000), second(0, 20000)]),
+        );
+        assert_eq!(now_ready.ready.len(), 2);
+        assert!(!t.status.pending);
+    }
+}
+#[test]
+fn an_unselected_blocker_can_clear_a_waiting_delivery() {
+    let mut t = Tracker::default();
+    let cfg = Rule {
+        weekly: false,
+        ..rule()
+    };
+    t.observe(
+        Service::Codex,
+        reading(900, vec![five(60, 1000), weekly(100, 1100)]),
+        &cfg,
+        300,
+    );
+    t.observe(
+        Service::Codex,
+        reading(1001, vec![five(0, 19000), weekly(100, 1100)]),
+        &cfg,
+        300,
+    );
+    assert!(t.status.pending);
+    let changes = t.observe(
+        Service::Codex,
+        reading(1102, vec![five(0, 19000), weekly(0, 90000)]),
+        &cfg,
+        300,
+    );
+    assert_eq!(changes.ready.len(), 1);
+    assert_eq!(changes.ready[0].period, Period::FiveHour);
+}
+#[test]
+fn no_recovery_inferred_from_unknown_availability_or_missing_second_window() {
+    let mut t = Tracker::default();
+    observe(&mut t, reading(900, vec![five(62, 1000), weekly(12, 5000)]));
+    for at in [1002, 1003, 1004] {
+        let mut r = reading(at, vec![five(0, 19000), weekly(12, 5000)]);
+        if at == 1002 {
+            r.sample.windows.pop();
+        }
+        if at == 1003 {
+            r.sample.available = None;
+        }
+        if at == 1004 {
+            r.sample.available = Some(false);
+        }
+        assert!(observe(&mut t, r).ready.is_empty());
+        assert!(t.status.pending);
+    }
+    assert_eq!(
+        observe(
+            &mut t,
+            reading(1010, vec![five(0, 19000), weekly(13, 5000)])
+        )
+        .ready
+        .len(),
+        1
+    );
+}
+#[test]
+fn idle_zero_with_no_new_deadline_is_valid_after_the_old_period() {
+    let mut t = Tracker::default();
+    observe(&mut t, reading(900, vec![weekly(100, 1000)]));
+    let mut window = weekly(0, 1000);
+    window.resets_at = None;
+    assert_eq!(observe(&mut t, reading(1020, vec![window])).ready.len(), 1);
+}
+#[test]
+fn offline_recovery_does_not_replay_old_windows() {
+    let mut t = Tracker::default();
+    observe(&mut t, reading(900, vec![five(100, 1000)]));
+    t.failure(1004, "offline".into(), 300);
+    assert!(t.status.next_check.unwrap() > 1004);
+    let changes = observe(&mut t, reading(20000, vec![five(1, 36000)]));
+    assert!(changes.recovered && changes.ready.is_empty());
+}
+#[test]
+fn preserves_ownership_across_restarts_and_network_errors() {
+    let base = folder();
+    let mut e = configured(&base, rule());
+    tick(&mut e, reading(900, vec![weekly(99, 1000)]));
+    let job = check(&mut e);
+    e.complete(&job, Err(Failure::Unavailable)).unwrap();
+    drop(e);
+    let mut e = create_engine(base.path());
+    assert!(e.status(Service::Codex).error.is_some());
+    let job = tick(&mut e, reading(1020, vec![weekly(3, 600000)]));
+    assert!(job.delivery.is_some());
+}
+#[test]
+fn simultaneous_resets_claim_a_single_job_and_clear_history_does_not_rearm() {
+    let base = folder();
+    let mut e = configured(&base, rule());
+    tick(
+        &mut e,
+        reading(900, vec![five(90, 1000), weekly(100, 1000)]),
+    );
+    let fresh = || reading(1020, vec![five(0, 19000), weekly(0, 600000)]);
+    let delivery = tick(&mut e, fresh()).delivery.unwrap();
+    assert_eq!(delivery.resets.len(), 2);
+    drop(e); // crash between atomic claim and recording an outcome
+    let mut e = create_engine(base.path());
+    assert!(e
+        .history()
+        .unwrap()
+        .iter()
+        .any(|a| a.detail.contains("지난 실행")));
+    e.clear_history().unwrap();
+    assert!(e.history().unwrap().is_empty());
+    assert!(tick(&mut e, fresh()).delivery.is_none());
+    // Even a replay of the same stale window must not enqueue another job.
+    tick(
+        &mut e,
+        reading(900, vec![weekly(80, 1000), five(100, 1000)]),
+    );
+    assert!(tick(&mut e, fresh()).delivery.is_none());
+}
+#[test]
+fn toggles_and_account_switches_cancel_in_flight_work() {
+    let base = folder();
+    let mut e = configured(&base, rule());
+    tick(&mut e, reading(900, vec![five(80, 1000)]));
+    let start = check(&mut e);
+    assert!(e.begin(Service::Codex, true, false, 905).is_none());
+    e.toggle_pause().unwrap();
+    assert!(!e.still_current(&start));
+    assert!(e
+        .complete(&start, Ok(reading(1001, vec![five(0, 19000)])))
+        .unwrap()
+        .delivery
+        .is_none());
+    e.release(Service::Codex, None);
+    assert!(e.begin(Service::Codex, true, false, 1001).is_none());
+    e.toggle_pause().unwrap();
+    tick(&mut e, reading(1100, vec![five(100, 19000)]));
+    let mut other = reading(19020, vec![five(0, 35000)]);
+    other.account = "changed".into();
+    assert!(tick(&mut e, other).delivery.is_none());
+    assert!(!e.data.settings.services.codex.auto_send);
+}
+#[test]
+fn invalid_settings_are_never_persisted() {
+    let mut settings = Settings::default();
+    settings.services.codex = rule();
+    assert!(settings.validate().is_ok());
+    for message in ["", "  ", "\n /logout", "a\0b"] {
+        settings.services.codex.message = message.to_owned();
+        assert!(settings.validate().is_err());
+    }
+    settings.services.codex.message = "a".repeat(2001);
+    assert!(settings.validate().is_err());
+    settings.services.codex = rule();
+    settings.interval = 1;
+    assert!(settings.validate().is_err());
+    settings.interval = 60;
+    settings.update_url = "http://untrusted.example/".into();
+    assert!(settings.validate().is_err());
+    settings.update_url.clear();
+    settings.services.claude.executable = "relative/claude".into();
+    assert!(settings.validate().is_err());
+}
+#[test]
+fn private_run_removes_generated_contents_only() {
+    let base = folder();
+    let previous = base.path().join("deliveries").join("pre-existing");
+    fs::create_dir(&previous).unwrap();
+    fs::write(previous.join("answer.txt"), "keep").unwrap();
+    let run = PrivateRun::create(base.path()).unwrap();
+    let other = PrivateRun::create(base.path()).unwrap();
+    let root = run.root();
+    fs::write(root.join("work/answer.txt"), "discard").unwrap();
+    fs::write(root.join("db/state.sqlite"), "discard").unwrap();
+    fs::write(root.join("logs/transcript.jsonl"), "discard").unwrap();
+    #[cfg(unix)]
+    fs::hard_link(previous.join("answer.txt"), root.join("work/hardlink")).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&previous, root.join("work/link")).unwrap();
+        std::os::unix::fs::symlink(previous.join("answer.txt"), root.join("logs/link")).unwrap();
+    }
+    run.cleanup().unwrap();
+    assert!(!root.exists());
+    assert!(other.root().is_dir());
+    assert_eq!(
+        fs::read_to_string(previous.join("answer.txt")).unwrap(),
+        "keep"
+    );
+    other.cleanup().unwrap();
+}
+#[test]
+fn never_removes_a_replacement_or_forged_directory() {
+    let base = folder();
+    let run = PrivateRun::create(base.path()).unwrap();
+    let dir = run.root();
+    let proof = run.receipt().1.to_owned();
+    fs::rename(&dir, base.path().join("moved")).unwrap();
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join(".watcher-owner"), proof).unwrap();
+    fs::write(dir.join("existing"), "keep").unwrap();
+    assert!(run.cleanup().is_err());
+    assert!(dir.join("existing").is_file());
+    assert!(PrivateRun::recover(base.path(), "../../".into(), String::new()).is_err());
+}
+#[test]
+fn never_removes_a_directory_missing_its_receipt() {
+    let base = folder();
+    let run = PrivateRun::create(base.path()).unwrap();
+    let path = run.root();
+    fs::write(path.join(".watcher-owner"), "replaced").unwrap();
+    assert!(run.cleanup().is_err());
+    assert!(path.exists());
+}
+#[cfg(unix)]
+#[test]
+fn symlink_cannot_redirect_run_cleanup() {
+    let base = folder();
+    let run = PrivateRun::create(base.path()).unwrap();
+    let path = run.root();
+    let previous = base.path().join("old");
+    fs::rename(&path, &previous).unwrap();
+    std::os::unix::fs::symlink(&previous, &path).unwrap();
+    assert!(run.cleanup().is_err());
+    assert!(previous.join(".watcher-owner").is_file());
+    assert!(path.is_symlink());
+}
+#[test]
+fn crash_recovery_only_cleans_registered_private_runs() {
+    let base = folder();
+    let e = create_engine(base.path());
+    let area = e.prepare(base.path()).unwrap();
+    let path = area.root();
+    fs::write(path.join("work/reply.txt"), "confidential").unwrap();
+    let unrelated = PrivateRun::create(base.path()).unwrap();
+    drop(area);
+    drop(e);
+    let e = create_engine(base.path());
+    assert!(e.cleanup_warning.is_none());
+    assert!(!path.exists());
+    assert!(unrelated.root().is_dir());
+}
+#[test]
+fn forget_is_opt_in_and_never_destroys_a_revised_template() {
+    for (success, changed, forget) in [
+        (true, false, true),
+        (true, true, true),
+        (false, false, true),
+        (true, false, false),
+    ] {
+        let base = folder();
+        let mut cfg = rule();
+        cfg.forget_after_send = forget;
+        let mut e = configured(&base, cfg);
+        tick(&mut e, reading(800, vec![weekly(72, 900)]));
+        let check = check(&mut e);
+        let job = e
+            .complete(&check, Ok(reading(905, vec![weekly(0, 601000)])))
+            .unwrap()
+            .delivery
+            .unwrap();
+        let area = e.prepare(base.path()).unwrap();
+        let root = area.root();
+        if changed {
+            let mut cfg = e.data.settings.clone();
+            cfg.services.codex.message = "brand new text".into();
+            e.save(cfg, e.revision).unwrap();
+        }
+        let outcome = if success {
+            Ok(())
+        } else {
+            Err(Failure::Unconfirmed)
+        };
+        e.finish(&check, &job, Some(area), &outcome).unwrap();
+        assert!(!root.exists());
+        drop(e);
+        let e = create_engine(base.path());
+        let cfg = &e.data.settings.services.codex;
+        if changed {
+            assert_eq!(cfg.message, "brand new text");
+        } else if forget && success {
+            assert_eq!(cfg.message, "");
+            assert!(!cfg.auto_send);
+        } else {
+            assert_eq!(cfg.message, "private sample");
+        }
+        for row in e.history().unwrap() {
+            assert_ne!(row.kind, "sent");
+            assert!(
+                !row.detail.contains("private sample") && !row.detail.contains("brand new text")
+            );
+        }
+    }
+}
+
+#[test]
+fn protects_a_replaced_subdirectory_and_unrecognized_entries_on_recovery() {
+    for replace in [false, true] {
+        let base = folder();
+        let e = create_engine(base.path());
+        let area = e.prepare(base.path()).unwrap();
+        let root = area.root();
+        let old = base.path().join("preexisting");
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("user.txt"), "keep").unwrap();
+        let dest = if replace {
+            fs::rename(root.join("work"), base.path().join("original-work")).unwrap();
+            root.join("work")
+        } else {
+            root.join("unregistered")
+        };
+        fs::rename(old, &dest).unwrap();
+        assert!(area.ready().is_err());
+        drop(area);
+        drop(e);
+        let e = create_engine(base.path());
+        assert!(e.cleanup_warning.is_some());
+        assert_eq!(fs::read_to_string(dest.join("user.txt")).unwrap(), "keep");
+    }
+}
+
+#[test]
+fn crash_consumes_one_shot_permission_but_retains_unconfirmed_text() {
+    let base = folder();
+    let mut e = configured(
+        &base,
+        Rule {
+            forget_after_send: true,
+            ..rule()
+        },
+    );
+    tick(&mut e, reading(900, vec![five(80, 1000)]));
+    let active = check(&mut e);
+    assert!(e
+        .complete(&active, Ok(reading(1001, vec![five(1, 19000)])))
+        .unwrap()
+        .delivery
+        .is_some());
+    assert!(e.still_current(&active));
+    drop(e);
+    let mut e = create_engine(base.path());
+    assert!(!e.data.settings.services.codex.auto_send);
+    assert_eq!(e.data.settings.services.codex.message, "private sample");
+    assert!(tick(&mut e, reading(19020, vec![five(0, 36000)]))
+        .delivery
+        .is_none());
+}
+
+#[test]
+fn one_shot_does_not_clear_text_edited_and_restored_mid_send() {
+    let base = folder();
+    let mut e = configured(
+        &base,
+        Rule {
+            forget_after_send: true,
+            ..rule()
+        },
+    );
+    tick(&mut e, reading(900, vec![five(80, 1000)]));
+    let c = check(&mut e);
+    let job = e
+        .complete(&c, Ok(reading(1010, vec![five(1, 19000)])))
+        .unwrap()
+        .delivery
+        .unwrap();
+    for message in ["changed", "private sample"] {
+        let mut next = e.data.settings.clone();
+        next.services.codex.message = message.to_owned();
+        e.save(next, e.revision).unwrap();
+    }
+    assert!(!e.still_current(&c));
+    e.finish(&c, &job, None, &Ok(())).unwrap();
+    assert_eq!(e.data.settings.services.codex.message, "private sample");
+}
+
+#[test]
+fn independent_services_can_both_complete_in_one_poll() {
+    let base = folder();
+    let mut e = configured(
+        &base,
+        Rule {
+            forget_after_send: true,
+            ..rule()
+        },
+    );
+    let mut next = e.data.settings.clone();
+    next.services.claude = Rule {
+        weekly: false,
+        forget_after_send: true,
+        ..rule()
+    };
+    e.save(next, e.revision).unwrap();
+    for svc in Service::ALL {
+        let c = e.begin(svc, true, false, 900).unwrap();
+        e.complete(&c, Ok(reading(900, vec![five(90, 1000)])))
+            .unwrap();
+        e.release(svc, None);
+    }
+    let checks = Service::ALL.map(|svc| e.begin(svc, true, false, 1001).unwrap());
+    for c in checks {
+        let job = e
+            .complete(&c, Ok(reading(1001, vec![five(0, 18000)])))
+            .unwrap()
+            .delivery
+            .unwrap();
+        assert!(e.still_current(&c));
+        e.finish(&c, &job, None, &Ok(())).unwrap();
+        e.release(c.service, None);
+        assert_eq!(e.data.settings.services.get(c.service).message, "");
+    }
+    // The old message is gone from both the live database and its SQLite sidecars.
+    for file in fs::read_dir(base.path())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+    {
+        let bytes = fs::read(file.path()).unwrap();
+        assert!(!bytes
+            .windows(b"private sample".len())
+            .any(|s| s == b"private sample"));
+    }
+}
+
+#[test]
+fn foreign_database_and_sidecars_are_preserved_without_modification() {
+    let base = folder();
+    let p = base.path().join("app.sqlite3");
+    let db = rusqlite::Connection::open(&p).unwrap();
+    db.execute_batch(
+        "CREATE TABLE activity(id INTEGER, name TEXT); INSERT INTO activity VALUES(10,'keep')",
+    )
+    .unwrap();
+    drop(db);
+    let old = fs::read(&p).unwrap();
+    assert!(Engine::open(&p).is_err());
+    assert_eq!(old, fs::read(&p).unwrap());
+    let aux = base.path().join("other.db-wal");
+    fs::write(&aux, "existing").unwrap();
+    assert!(Engine::open(&base.path().join("other.db")).is_err());
+    assert_eq!(fs::read_to_string(aux).unwrap(), "existing");
+    #[cfg(unix)]
+    {
+        let user = base.path().join("my.db");
+        std::os::unix::fs::symlink(&p, &user).unwrap();
+        assert!(Engine::open(&user).is_err());
+        assert_eq!(old, fs::read(&p).unwrap());
+    }
+}
+
+#[test]
+fn older_file_moved_into_owned_work_is_not_treated_as_cli_output() {
+    let base = folder();
+    let existing = base.path().join("existing");
+    fs::write(&existing, "user data").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(25));
+    let run = PrivateRun::create(base.path()).unwrap();
+    let Some((file_created, started)) = existing
+        .metadata()
+        .unwrap()
+        .created()
+        .ok()
+        .zip(run.root().metadata().unwrap().created().ok())
+    else {
+        return;
+    };
+    if file_created >= started {
+        return;
+    } // Some filesystems provide only second resolution.
+    let dest = run.root().join("work/existing");
+    fs::rename(existing, &dest).unwrap();
+    assert!(run.cleanup().is_err());
+    assert_eq!(fs::read_to_string(dest).unwrap(), "user data");
+}
+
+#[test]
+fn cleanup_retry_never_touches_an_active_run_and_suspends_further_dispatch() {
+    let base = folder();
+    let mut e = configured(&base, rule());
+    tick(&mut e, reading(900, vec![five(30, 1000)]));
+    let c = check(&mut e);
+    let job = e
+        .complete(&c, Ok(reading(1001, vec![five(2, 19000)])))
+        .unwrap()
+        .delivery
+        .unwrap();
+    let area = e.prepare(base.path()).unwrap();
+    let root = area.root();
+    e.recover_runs(base.path());
+    assert!(root.exists());
+    let unknown = root.join("unknown");
+    fs::write(&unknown, "leave alone").unwrap();
+    e.finish(&c, &job, Some(area), &Ok(())).unwrap();
+    e.release(c.service, None);
+    assert!(e.cleanup_warning.is_some());
+    assert!(e.prepare(base.path()).is_err());
+    assert!(tick(&mut e, reading(19020, vec![five(1, 36000)]))
+        .delivery
+        .is_none());
+    let known = base.path().join("return-to-owner");
+    fs::rename(&unknown, &known).unwrap();
+    e.recover_runs(base.path());
+    assert!(e.cleanup_warning.is_none());
+    assert!(!root.exists());
+    assert_eq!(fs::read_to_string(known).unwrap(), "leave alone");
+    assert!(tick(&mut e, reading(36005, vec![five(0, 54000)]))
+        .delivery
+        .is_some());
+}
+#[test]
+fn graceful_stop_closes_the_dispatch_gate() {
+    let base = folder();
+    let mut e = configured(&base, rule());
+    let c = check(&mut e);
+    e.stopping = true;
+    assert!(!e.still_current(&c));
+    assert!(e.begin(Service::Claude, true, false, 1000).is_none());
+    assert!(e.prepare(base.path()).is_err());
+}

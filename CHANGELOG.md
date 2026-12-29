@@ -1,0 +1,18 @@
+# Changelog
+
+## [1.0.0](https://github.com/hobbychive/Watcher/releases/tag/v1.0.0) · 2026-12-29
+
+The first standalone release of Watcher for macOS and Windows.
+
+- Monitor Claude Code’s 5-hour window and the 5-hour and weekly Codex windows your account reports.
+- See usage, local reset times, availability and recent activity. Pause either service or both from the dashboard.
+- Run from the macOS menu bar or Windows system tray. Optionally start at login and receive notifications.
+- Send a new message after a confirmed reset. Auto-send starts off and never resumes a previous conversation. One-shot delivery and a 100% exhaustion requirement are optional.
+- Keep message and reply content out of activity. Verify per-delivery workspace ownership before cleanup and recover registered workspaces after interruptions.
+- Choose English or Korean, light or dark appearance and an optional signed update check.
+
+### Release checks
+
+The macOS package is universal. It was run on Apple Silicon with Claude Code 2.1.358 and Codex CLI 0.180.0. Delivery tests used local CLI doubles. The Windows x64 NSIS installer was cross-compiled and inspected on macOS. A Windows runtime test is still pending.
+
+The macOS app is ad hoc signed and lacks Apple notarization. The Windows installer is unsigned by Authenticode. Tauri update signatures and SHA-256 checksums are included.
