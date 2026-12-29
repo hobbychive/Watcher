@@ -423,9 +423,35 @@
   "accountSettings": ["계정 연결", "Account connections"],
   "connectFirst": ["계정 연결 대기", "Ready to connect"],
   "finishClaude": [
-    "Claude Code의 첫 설정이 필요합니다. 폴더에서 claude를 열어 설정을 마친 다음 다시 시도하세요.",
-    "Open claude in its folder to finish first-run setup in Claude Code, then try again."
+    "로그인을 확인했습니다. Claude Code의 초기 설정을 마친 뒤 사용량을 확인하세요.",
+    "You’re signed in. Finish setting up Claude Code to see your usage."
   ],
+  "claudeLoginHelp": [
+    "Claude Code 로그인이 필요합니다. 터미널에서 로그인했다면 기존 연결을 다시 확인하세요.",
+    "Sign in to Claude Code. If you signed in from Terminal, check your existing connection."
+  ],
+  "cliSignedIn": ["CLI에서 이미 로그인했어요", "I already signed in"],
+  "setupOpen": ["초기 설정 열기", "Open setup"],
+  "claudeSetupTitle": ["Claude Code 초기 설정", "Set up Claude Code"],
+  "setupTool": ["터미널에서 열 도구", "Tool to open in a terminal"],
+  "setupSteps": [
+    "터미널에서 테마 선택 등 남은 안내를 직접 완료하세요. 폴더 신뢰를 요청하면 아래 전용 폴더와 일치하는지 확인하세요.",
+    "Complete any remaining steps, such as choosing a theme. If Claude Code asks you to trust a folder, check that it matches this dedicated folder."
+  ],
+  "setupPrivacy": [
+    "명령어나 메시지를 입력할 필요가 없습니다. Watcher는 설정 창의 입력과 출력을 읽거나 대신 승인하지 않습니다.",
+    "No command or message is required. Watcher does not read terminal input or output during setup, or approve anything for you."
+  ],
+  "setupLaunch": ["터미널에서 열기", "Open in terminal"],
+  "setupReturn": [
+    "Claude Code의 설정을 마치고 입력 대기 화면이 보이면 터미널 창을 닫고 아래 버튼을 누르세요. 메시지는 보내지 않아도 됩니다.",
+    "Once setup is complete and the Claude Code prompt appears, close that terminal window and check again below. You can leave the prompt empty."
+  ],
+  "setupCheck": ["다시 확인", "Check again"],
+  "diagnostic": ["Claude 연결 진단 정보", "Claude connection details"],
+  "copyDiagnostic": ["Claude 진단 정보 복사", "Copy Claude diagnostic"],
+  "diagnosticCopied": ["복사됨", "Copied"],
+  "diagnosticHint": ["다음 내용만 복사합니다. {report}", "Only this text will be copied. {report}"],
   "revealClaude": ["도구 폴더 보기", "Show tool in folder"],
   "claudeWeeklyOnly": [
     "주간 한도만 확인돼 사용량만 표시합니다. 5시간 자동 전송은 사용할 수 없습니다.",

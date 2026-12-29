@@ -8,7 +8,7 @@ use crate::{
         Client, Failure,
     },
     engine::Engine,
-    model::{now, ConnectionIssue, Service, Settings},
+    model::{now, ClaudeIssue, ConnectionIssue, Service, Settings, Status},
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -183,6 +183,11 @@ pub(super) fn preview_connection(app: AppHandle, service: Service) -> Result<Pre
     preview(&engine, service, &desktop.workspace)
 }
 
+fn needs_reauth(service: Service, status: &Status) -> bool {
+    status.connection == Some(ConnectionIssue::Login)
+        && (service == Service::Codex || status.claude_issue == Some(ClaudeIssue::Expired))
+}
+
 async fn run(
     app: &AppHandle,
     desktop: &Desktop,
@@ -193,8 +198,7 @@ async fn run(
     let reauth;
     let path = if let Some(file) = &info.executable {
         let engine = desktop.lock();
-        reauth =
-            engine.data.trackers.get(service).status.connection == Some(ConnectionIssue::Login);
+        reauth = needs_reauth(service, &engine.data.trackers.get(service).status);
         file.to_owned()
     } else {
         let total = info.bytes.ok_or(CHANGED)?;
@@ -340,8 +344,42 @@ pub(super) fn connection_help(page: Help) -> Result<(), String> {
     }
 }
 
-/// If the provider has an extra first-run wizard, let the person open its
-/// native executable. The webview cannot pass a path or execute a command.
+fn setup_client(
+    engine: &Engine,
+    workspace: &std::path::Path,
+    revision: u64,
+    executable: &str,
+) -> Result<Client, String> {
+    let preview = preview(engine, Service::Claude, workspace)?;
+    if engine.data.trackers.claude.status.connection != Some(ConnectionIssue::Setup)
+        || preview.revision != revision
+        || preview.executable.as_deref() != Some(executable)
+    {
+        return Err(CHANGED.into());
+    }
+    Client::resolve(Service::Claude, executable, workspace).map_err(|e| e.to_string())
+}
+
+/// Only a user-approved, currently detected Claude executable can launch.
+/// Scheduled checks have no path to this command.
+#[tauri::command]
+pub(super) fn open_claude_setup(
+    app: AppHandle,
+    revision: u64,
+    executable: String,
+) -> Result<(), String> {
+    let desktop = app.state::<Desktop>();
+    let client = {
+        let e = desktop.lock();
+        if desktop.updates.busy() || desktop.connection.progress().is_some() {
+            return Err(BUSY.into());
+        }
+        setup_client(&e, &desktop.workspace, revision, &executable)?
+    };
+    client.open_setup().map_err(|e| e.to_string())
+}
+
+/// Fallback when the user's desktop cannot launch a terminal.
 #[tauri::command]
 pub(super) fn show_claude_tool(app: AppHandle) -> Result<(), String> {
     let desktop = app.state::<Desktop>();
@@ -428,6 +466,53 @@ mod tests {
     use super::*;
     use crate::model::{Period, Sample, Window};
     use std::fs;
+
+    #[test]
+    fn terminal_login_outside_watcher_does_not_force_a_second_browser_login() {
+        let mut status = Status {
+            connection: Some(ConnectionIssue::Login),
+            ..Default::default()
+        };
+        assert!(!needs_reauth(Service::Claude, &status));
+        status.claude_issue = Some(ClaudeIssue::SignedOut);
+        assert!(!needs_reauth(Service::Claude, &status));
+        assert!(needs_reauth(Service::Codex, &status));
+        status.claude_issue = Some(ClaudeIssue::Expired);
+        assert!(needs_reauth(Service::Claude, &status));
+        status.connection = None;
+        assert!(!needs_reauth(Service::Claude, &status));
+    }
+
+    #[test]
+    fn setup_handoff_requires_the_current_path_revision_and_setup_screen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = Engine::open(&dir.path().join("state.sqlite3")).unwrap();
+        let path = dir.path().join(if cfg!(windows) {
+            "claude.exe"
+        } else {
+            "claude"
+        });
+        fs::write(&path, b"never executed").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let expected = path.to_str().unwrap();
+        let mut settings = e.data.settings.clone();
+        settings.services.claude.executable = expected.to_owned();
+        e.save(settings, 0).unwrap();
+        assert!(setup_client(&e, dir.path(), 1, expected).is_err());
+        e.data.trackers.claude.status.connection = Some(ConnectionIssue::Setup);
+        assert!(setup_client(&e, dir.path(), 1, expected).is_ok());
+        assert!(setup_client(&e, dir.path(), 0, expected).is_err());
+        assert!(setup_client(&e, dir.path(), 1, "/different/claude").is_err());
+        e.busy.claude = true;
+        assert!(setup_client(&e, dir.path(), 1, expected).is_err());
+        e.busy.claude = false;
+        e.toggle_pause().unwrap();
+        assert!(setup_client(&e, dir.path(), e.revision, expected).is_err());
+    }
 
     #[test]
     fn user_consent_is_serialized_and_cancel_is_scoped_to_one_attempt() {

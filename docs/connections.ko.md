@@ -2,7 +2,7 @@
 
 [Watcher 사용법](README.ko.md) · [English](connections.md) · [데이터 보관 및 정리](privacy.md)
 
-**Watcher 1.1.0 기준으로 2026년 12월 29일에 확인했습니다.** 앱의 연결 안내는 실험 단계입니다. 로그인과 인증 보관은 이 기기의 공식 도구가 담당합니다. Watcher는 웹사이트를 조작하거나 비밀번호와 세션 쿠키를 가져오지 않습니다.
+**Watcher 1.1.1 기준으로 2026년 12월 29일에 확인했습니다.** 앱의 연결 안내는 실험 단계입니다. 로그인과 인증 보관은 이 기기의 공식 도구가 담당합니다. Watcher는 웹사이트를 조작하거나 비밀번호와 세션 쿠키를 가져오지 않습니다.
 
 ![두 계정 모두 자동 전송이 꺼진 초기 화면 예시](images/connect-ko.png)
 
@@ -19,11 +19,39 @@
 
 로그인에 성공해도 자동 전송은 켜지지 않습니다. 새 규칙을 켜려면 지원하는 한도와 사용 가능 여부를 최근에 확인한 상태여야 합니다. 한도가 소진된 상태에서 규칙을 저장해도 실제 전송은 사용 가능 여부를 확인한 뒤 진행합니다. 조회 결과가 불완전하면 서비스의 사용량 화면을 확인하세요.
 
+## Claude 첫 연결
+
+Codex만 연결됐다면 Codex 설정은 그대로 두세요. Claude Code는 구독 로그인이 끝나도 테마 선택 같은 초기 안내가 남아 있을 수 있습니다.
+
+<details>
+<summary>Claude Code 초기 설정 화면 보기 (예시 데이터)</summary>
+
+![Claude Code 실행 경로와 전용 폴더, 터미널에서 열기 버튼이 표시된 초기 설정 창](images/claude-setup-ko.png)
+
+</details>
+
+1. Mac의 잠금을 해제하세요. 터미널에서 이미 로그인했다면 Claude 카드의 **CLI에서 이미 로그인했어요**를 누르세요. 브라우저를 열지 않고 선택한 도구만 다시 확인합니다. 여러 버전이 있다면 **환경설정 → 계정 연결**의 경로가 로그인에 쓴 도구와 같은지 확인하세요.
+2. **CC-SETUP** 또는 **CC-PROMPT**가 보이면 **초기 설정 열기**를 누르세요. 공식 실행 파일과 비어 있는 `usage-workspace` 경로를 확인하고 **터미널에서 열기**를 누르세요. 남은 안내를 직접 마치고 메시지 입력창이 보이면 아무것도 보내지 않고 그 창을 닫으세요. Watcher로 돌아와 **다시 확인**을 누르세요. 터미널이 열리지 않으면 **도구 폴더 보기**에서 확인한 도구를 직접 열 수 있습니다.
+3. **CC-TRUST**가 보이면 **폴더 연결**에서 Watcher가 보여 준 전용 빈 폴더인지 확인한 뒤 승인하세요. 경로가 다르거나 파일이 들어 있다면 중단하세요. 기존 파일은 지우지 마세요.
+4. Claude의 사용량 페이지와 한도를 비교하세요. 계정과 사용 가능 여부가 확인될 때까지 자동 전송은 꺼 두세요.
+
+**v1.1.0**을 사용 중이라면 로그인에 사용한 Claude Code를 대화형으로 한 번 열고 초기 설정을 마친 뒤 메시지를 보내지 않고 종료하세요. Watcher에서 새로고침할 수 있습니다. macOS 로그인 인식 수정은 v1.1.1부터 적용됩니다.
+
+| Claude 카드에 표시되는 코드 | 확인할 내용 |
+| --- | --- |
+| `CC-SIGNED_OUT`, `CC-EXPIRED` | 같은 Mac 사용자와 구독 계정인지 확인하고 먼저 새로고침하세요. 필요한 경우에만 Claude Code로 로그인하세요. |
+| `CC-AUTH_STATUS`, `CC-PROFILE`, `CC-LOGIN_METHOD` | 도구에서 구독 계정을 확인하지 못했습니다. Mac의 잠금을 해제하고 선택한 도구와 로그인 방식을 확인하세요. 기존 API 인증은 유지됩니다. |
+| `CC-WORKSPACE` | 폴더를 확인할 수 없습니다. 경로와 내용을 먼저 확인하세요. |
+| `CC-USAGE_MENU`, `CC-USAGE_FORMAT`, `CC-CACHED` | 도구 버전과 내장 사용량 화면을 확인하세요. 메뉴가 바뀌었거나 이전 조회 값만 보이면 확인이 중단될 수 있습니다. |
+| `CC-START`, `CC-READ`, `CC-TIMEOUT` | 실행 파일과 네트워크를 확인한 뒤 새로고침하세요. |
+
+문의할 때는 코드를 눌러 복사한 `Watcher 1.1.1 · macOS · Claude Code · CC-SETUP` 같은 한 줄만 알려주세요. 계정 정보, 터미널 출력, 로그, 로그인 주소는 공유하지 마세요.
+
 ## 공식 도구를 이용하는 이유
 
 ### ChatGPT
 
-[오픈소스 로컬 앱의 Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)는 신원 확인과 구독 사용 권한을 구분합니다. 지원 대상은 별도 승인 후 [Responses API](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)로 요청할 수 있습니다. 응답이 완료되면 그 요청이 성공했다는 사실을 알 수 있습니다. 검토한 공개 문서에서는 이 권한만으로 현재 한도별 사용률과 초기화 시각을 지속해서 조회하는 공식 방법을 확인하지 못했습니다. [외부 토큰으로 App Server를 쓰는 방법](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)도 모델 호출을 다룹니다. Watcher 1.1.0은 별도 OAuth 등록·토큰 저장·Responses API 직접 호출을 구현하지 않았습니다. [Sign in with ChatGPT 이용 조건](https://openai.com/policies/sign-in-with-chatgpt-terms/)도 참고하세요.
+[오픈소스 로컬 앱의 Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)는 신원 확인과 구독 사용 권한을 구분합니다. 지원 대상은 별도 승인 후 [Responses API](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)로 요청할 수 있습니다. 응답이 완료되면 그 요청이 성공했다는 사실을 알 수 있습니다. 검토한 공개 문서에서는 이 권한만으로 현재 한도별 사용률과 초기화 시각을 지속해서 조회하는 공식 방법을 확인하지 못했습니다. [외부 토큰으로 App Server를 쓰는 방법](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)도 모델 호출을 다룹니다. Watcher는 별도 OAuth 등록·토큰 저장·Responses API 직접 호출을 구현하지 않았습니다. [Sign in with ChatGPT 이용 조건](https://openai.com/policies/sign-in-with-chatgpt-terms/)도 참고하세요.
 
 Watcher는 [Codex 자체 App Server](https://learn.chatgpt.com/docs/app-server)와 로컬 표준 입출력으로 통신합니다. 사용자가 연결을 요청하면 `account/login/start`에 `chatgpt` 유형을 지정하고 같은 로그인 ID의 `account/login/completed`를 확인합니다. 취소 시 해당 요청을 종료합니다. 인증 결과를 받는 서버와 토큰은 Codex가 관리합니다. 평상시에는 `account/read`와 `account/rateLimits/read`를 사용합니다. 초기화 크레딧을 사용하거나 잔여량을 알아보기 위해 메시지를 보내지 않습니다.
 
@@ -44,6 +72,7 @@ Watcher는 [Codex 자체 App Server](https://learn.chatgpt.com/docs/app-server)�
 | 공식 패키지 | 두 도구 각각 macOS·Windows의 x64·ARM64 패키지 총 8개의 SHA-512, 크기, 압축 해제 구조를 확인했습니다. Apple Silicon에서는 임시 폴더에 설치해 버전까지 실행했습니다. |
 | 로그인 경계 | 빈 Codex 프로필에서는 로그인 전 한도 요청이 거절됐습니다. 공식 로그인 주소와 로컬 복귀 주소 확인 후 취소에 성공했습니다. 오프라인 Linux 환경에서는 Claude Code가 모의 브라우저 실행기에 공식 로그인 주소를 전달했습니다. 실제 계정 승인은 진행하지 않았습니다. |
 | 기존 도구 | Claude 5시간·주간과 Codex 주간 한도 조회를 확인했습니다. 다음 초기화 시각만으로 특정 요청이 타이머를 시작했는지는 알 수 없습니다. |
+| Mac 첫 연결 | Claude Code 2.1.358에서 `USER` 환경 변수가 없으면 기존 로그인을 인식하지 못하는 현상을 재현했습니다. Claude 실행 시 macOS 사용자 이름을 보완하자 기존 로그인을 인식했습니다. 새 빈 폴더에서는 승인 전 멈췄고 기존에 승인된 폴더에서는 사용량을 조회했습니다. 메시지 전송은 없었습니다. |
 | 모의 테스트 | 가짜 CLI와 브라우저 데이터, SQLite 재시작을 이용해 계정 변경·취소·인증 만료·네트워크 복구·늦은 응답·중복 방지·한 번만 전송을 시험했습니다. 전원 테스트에서는 실제 예약 도구 대신 기록용 명령을 사용했습니다. |
 | 미확인 | 실제 새 계정의 브라우저 승인부터 조회까지, Plus의 5시간 초기화, 이 버전에서 보낸 실제 요청과 타이머의 관계, MacBook 덮개를 닫은 상태와 Windows 실기기의 절전·복귀가 남았습니다. |
 

@@ -84,6 +84,16 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib download_and_chec
 WATCHER_TEST_CODEX=/absolute/path/to/codex cargo test --manifest-path src-tauri/Cargo.toml --locked --lib official_codex_empty_profile -- --ignored --nocapture
 ```
 
+Three additional macOS checks use your existing Claude Code subscription. Run them only with an authorized account, a trusted official executable, and Watcher’s existing empty, already approved usage folder. The checks remove `USER` for the child process, verify the saved login, stop before trust in a new temporary folder and read the built-in `/usage` in the existing folder. They do not grant trust, sign in or send a model message. Keep raw account and terminal output private.
+
+```sh
+env -u USER WATCHER_TEST_CLAUDE="$HOME/.local/bin/claude" \
+  WATCHER_TEST_CLAUDE_WORKSPACE="$HOME/Library/Application Support/app.hobbychive.watcher/usage-workspace" \
+  cargo test --manifest-path src-tauri/Cargo.toml --locked --lib cli::integration::connection::macos_ -- --ignored --test-threads=1
+```
+
+To test the first-run handoff on a clean Mac, use a separate OS profile, leave auto-send off and sign in through the official tool. Follow the [first-run guide](connections.md#claude-first-run). Confirm that dismissing setup leaves the service paused, choosing **Open in terminal** opens the reviewed executable and directory, and completing setup followed by **Check again** either requests folder permission or displays fresh limits. The automated launcher test uses a substitute executable. A human still needs to verify the actual Terminal window and any provider approvals.
+
 Each entry pins an official scoped npm URL, release version, compressed byte count and SHA-512 in hex. Review the publisher, package metadata, platform, license, digest and executable layout when changing any pin. Never publish the provider archives in a Watcher release. Watcher fetches a single archive over HTTPS after approval, rejects redirects, verifies it before extraction and accepts only regular files in a new private directory. No npm lifecycle scripts run. Existing CLI installations and system PATH remain untouched. The pinned copy is not silently upgraded. To use an independently updated tool, select its trusted executable in Settings, refresh the limits and approve the rule again.
 
 ## Build locally
@@ -118,16 +128,16 @@ Build one target at a time in a checkout because each build regenerates the shar
 
 The macOS CLI can also cross-build the Windows package with `npm run release -- x86_64-pc-windows-gnullvm nsis`. This requires the Rust target, LLVM-MinGW for the host architecture and NSIS. Point `LLVM_MINGW_HOME` and `NSIS_HOME` at their installation roots. The helper stages the matching x64 WebView2 loader, LLVM unwind runtime and license. Check the installer on Windows before relying on a cross-build.
 
-Stage the universal DMG, `Watcher.app.tar.gz`, its `.sig`, `Watcher_<version>_x64-setup.exe` and its `.sig` under `artifacts/`. Use `Watcher_<version>_universal.dmg` for the DMG filename. Run `npm run manifest`. It checks the signed bytes, filenames and version before creating `latest.json` and `SHA256SUMS`. For another project, use `npm run manifest -- artifacts https://your-host.example/releases/v1.1.0/` and set `WATCHER_PUBLIC_KEY_PATH` to your public key path.
+Stage the universal DMG, `Watcher.app.tar.gz`, its `.sig`, `Watcher_<version>_x64-setup.exe` and its `.sig` under `artifacts/`. Use `Watcher_<version>_universal.dmg` for the DMG filename. Run `npm run manifest`. It checks the signed bytes, filenames and version before creating `latest.json` and `SHA256SUMS`. For another project, use `npm run manifest -- artifacts https://your-host.example/releases/v1.1.1/` and set `WATCHER_PUBLIC_KEY_PATH` to your public key path.
 
 ```sh
 cd artifacts
 shasum -a 256 -c SHA256SUMS
 cd ..
-cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_release -- release/watcher.pub artifacts/Watcher.app.tar.gz artifacts/Watcher_1.1.0_x64-setup.exe
+cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_release -- release/watcher.pub artifacts/Watcher.app.tar.gz artifacts/Watcher_1.1.1_x64-setup.exe
 ```
 
-The [Tauri updater](https://v2.tauri.app/plugin/updater/) checks the signature and signed version before installation. Apple distribution signing, notarization and Windows Authenticode require separate platform credentials. Watcher 1.1.0 uses an ad hoc macOS signature and has no Authenticode certificate.
+The [Tauri updater](https://v2.tauri.app/plugin/updater/) checks the signature and signed version before installation. Apple distribution signing, notarization and Windows Authenticode require separate platform credentials. Watcher 1.1.1 uses an ad hoc macOS signature and has no Authenticode certificate.
 
 ### Check the update path
 

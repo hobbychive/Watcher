@@ -144,7 +144,7 @@ async fn claude_pty_requires_consent_and_empty_directory() {
     fs::write(&keep, "keep").unwrap();
     assert!(matches!(
         f.client.connect_claude().await,
-        Err(Failure::TrustRequired)
+        Err(Failure::ClaudeWorkspace)
     ));
     assert_eq!(fs::read_to_string(&keep).unwrap(), "keep");
 }
@@ -252,9 +252,8 @@ async fn api_key_auth_is_rejected_before_any_prompt() {
         &codex_script().replace("\"type\":\"chatgpt\"", "\"type\":\"apiKey\""),
     );
     let a = fixture(Service::Claude, &CLAUDE.replace("claude.ai", "api_key"));
-    for f in [c, a] {
-        assert!(matches!(f.client.read().await, Err(Failure::Login)));
-    }
+    assert!(matches!(c.client.read().await, Err(Failure::Login)));
+    assert!(matches!(a.client.read().await, Err(Failure::OtherLogin)));
 }
 
 #[tokio::test]

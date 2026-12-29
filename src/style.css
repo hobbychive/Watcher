@@ -453,6 +453,22 @@ main::-webkit-scrollbar-track {
   line-height: 1.35;
   margin-top: 3px;
 }
+.issue-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--secondary);
+  margin-top: 2px;
+}
+.issue-code:hover {
+  color: var(--purple);
+}
+.diagnosis-input {
+  font-size: 11.5px;
+  max-width: 100%;
+  user-select: text;
+}
 .card-busy {
   position: absolute;
   right: -4px;

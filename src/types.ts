@@ -34,6 +34,24 @@ export interface Sample {
 }
 export interface Status {
   connection?: 'missing' | 'login' | 'setup' | 'trust' | 'unsupported' | null
+  claudeIssue?:
+    | 'MISSING'
+    | 'START'
+    | 'AUTH_STATUS'
+    | 'SIGNED_OUT'
+    | 'EXPIRED'
+    | 'LOGIN_METHOD'
+    | 'PROFILE'
+    | 'SETUP'
+    | 'TRUST'
+    | 'WORKSPACE'
+    | 'PROMPT'
+    | 'USAGE_MENU'
+    | 'CACHED'
+    | 'USAGE_FORMAT'
+    | 'TIMEOUT'
+    | 'READ'
+    | null
   timerObservation?: 'checking' | 'observed' | 'alreadyRunning' | 'unconfirmed'
   sample: Sample | null
   error: string | null
@@ -89,6 +107,7 @@ export type Dashboard = {
     failed: boolean
   }
   version: string
+  platform?: string
   workspace: string
   update: {
     signed: boolean

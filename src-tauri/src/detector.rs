@@ -148,6 +148,7 @@ impl Tracker {
         self.status.failures = 0;
         self.status.error = None;
         self.status.connection = None;
+        self.status.claude_issue = None;
         self.status.last_attempt = Some(now);
         let before = self.waiting.len();
         // Never carry a stale five-hour trigger into a later period, even

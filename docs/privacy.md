@@ -45,6 +45,12 @@ Watcher does not read browser profiles or scrape websites. It compares local fin
 
 Watcher uses the CLI’s own login flow and removes common API-key overrides from its child environment. The Claude usage probe may request trust for the dedicated empty `usage-workspace`. An explicit confirmation in Watcher, the displayed path and the expected CLI selection are required before it accepts that prompt. Existing projects are not selected.
 
+If `USER` is absent or empty on macOS, Watcher uses the current OS username for Claude Code child processes. Claude Code reads its own credentials. Watcher does not query Keychain entries. If the tool can identify the account but omits the plan label, Watcher can display verified usage and blocks sending.
+
+**Open in terminal** is a manual step. On macOS, Watcher creates an owner-only temporary `.command` launcher for Terminal with local paths, environment settings and fixed startup flags. It contains no prompt or login token. Watcher normally removes the launcher after 90 seconds. Quitting unexpectedly can leave the file in the OS temporary folder. Windows opens the selected executable in a new console. Watcher does not capture that session’s input or output. Review any prompts yourself. Terminal and Claude Code may keep their own history.
+
+The Claude card can display a fixed error code from the latest check. Watcher keeps this code in local status and clears it on a successful read. Choosing the code copies the Watcher version, OS family, service and code, or selects that text for manual copying if the clipboard is unavailable. This does not upload a report. The text excludes account information, local paths, CLI output and messages.
+
 The terminal UI, provider behavior and account restrictions can change. A script or executable you supply under Settings runs with your OS user’s privileges. Use an official, trusted local CLI. Watcher’s private directory checks assume a trusted operating system and CLI. They do not defend against a malicious process with the same user privileges.
 
 ## Power requests and other devices

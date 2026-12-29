@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/hobbychive/Watcher/releases/tag/v1.1.1) · 2026-12-29
+
+- Fix a macOS launch environment where Claude Code could miss a saved subscription sign-in when `USER` was absent. Recheck an external sign-in without starting another browser login.
+- Separate first-run setup, folder trust and usage discovery. Review the executable and dedicated folder, open Claude Code in a terminal on request and return to check usage. No test message is required.
+- Show short, copyable Claude failure codes. The report contains the Watcher version, platform, service and stage. No diagnostic data is uploaded automatically.
+- Keep other authentication methods intact. If the account is identified but the plan label is missing, show supported usage in read-only mode and block delivery.
+
 ## [1.1.0](https://github.com/hobbychive/Watcher/releases/tag/v1.1.0) · 2026-12-29
 
 This release includes the weekly limits, per-service quota display, optional wake scheduling and standalone runner introduced in 1.1.0-beta.1. Existing users can check **Settings → Updates** and choose when to install. Guided setup and wake scheduling remain experimental.

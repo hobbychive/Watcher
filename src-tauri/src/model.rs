@@ -252,6 +252,28 @@ pub enum ConnectionIssue {
     Trust,
 }
 
+// Fixed, shareable diagnostics. No terminal text, paths or account metadata.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ClaudeIssue {
+    Missing,
+    Start,
+    AuthStatus,
+    SignedOut,
+    Expired,
+    LoginMethod,
+    Profile,
+    Setup,
+    Trust,
+    Workspace,
+    Prompt,
+    UsageMenu,
+    Cached,
+    UsageFormat,
+    Timeout,
+    Read,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TimerObservation {
@@ -272,6 +294,8 @@ pub struct Status {
     pub pending: bool,
     pub needs_trust: bool,
     pub connection: Option<ConnectionIssue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claude_issue: Option<ClaudeIssue>,
     #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
     pub timer_observation: Option<TimerObservation>,
     pub busy: bool,

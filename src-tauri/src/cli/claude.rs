@@ -14,29 +14,66 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) fn subscription(auth: &Value) -> bool {
-    auth["loggedIn"] == true
-        && auth["authMethod"] == "claude.ai"
-        && auth["apiKeySource"]
-            .as_str()
-            .is_none_or(|v| matches!(v, "" | "none"))
-        && auth["apiProvider"]
-            .as_str()
-            .is_none_or(|v| v == "firstParty")
+// Claude Code on macOS can return loggedIn=false for an existing Keychain
+// login if its parent was launched without USER. Only fill an absent value,
+// only in Claude children. Never consult a shell profile or the Keychain.
+#[cfg(target_os = "macos")]
+pub(super) fn missing_user() -> Option<&'static str> {
+    static NAME: LazyLock<Option<String>> = LazyLock::new(|| {
+        let result = std::process::Command::new("/usr/bin/id")
+            .arg("-un")
+            .env_clear()
+            .output()
+            .ok()?;
+        let name = String::from_utf8(result.stdout).ok()?;
+        let name = name.trim_end_matches(['\n', '\r']);
+        (result.status.success() && !name.is_empty() && !name.contains(['\n', '\r', '\0']))
+            .then(|| name.to_owned())
+    });
+    if std::env::var_os("USER").is_some_and(|s| !s.is_empty()) {
+        return None;
+    }
+    NAME.as_deref()
 }
 
-async fn identity(client: &Client) -> Result<(String, String)> {
+fn first_party(auth: &Value) -> bool {
+    (auth["apiKeySource"].is_null() || matches!(auth["apiKeySource"].as_str(), Some("" | "none")))
+        && (auth["apiProvider"].is_null() || auth["apiProvider"] == "firstParty")
+}
+
+pub(super) fn subscription(auth: &Value) -> bool {
+    auth["loggedIn"] == true && auth["authMethod"] == "claude.ai" && first_party(auth)
+}
+
+pub(super) async fn auth_status(client: &Client) -> Result<Value> {
     let out = client
         .output(&["auth", "status", "--json"], None, 10)
-        .await?;
-    let auth: Value = serde_json::from_slice(&out).map_err(|_| Failure::Format)?;
-    if !subscription(&auth) {
-        return Err(Failure::Login);
+        .await
+        .map_err(|e| match e {
+            Failure::Unavailable | Failure::Format => Failure::ClaudeAuth,
+            other => other,
+        })?;
+    let auth: Value = serde_json::from_slice(&out).map_err(|_| Failure::ClaudeAuth)?;
+    match auth["loggedIn"].as_bool() {
+        Some(false)
+            if first_party(&auth)
+                && (auth["authMethod"].is_null()
+                    || matches!(auth["authMethod"].as_str(), Some("claude.ai" | "none"))) =>
+        {
+            Err(Failure::Login)
+        }
+        Some(true) if subscription(&auth) => Ok(auth),
+        Some(_) => Err(Failure::OtherLogin),
+        None => Err(Failure::ClaudeAuth),
     }
+}
+
+async fn identity(client: &Client) -> Result<(String, Option<String>)> {
+    let auth = auth_status(client).await?;
     let email = auth["email"]
         .as_str()
-        .filter(|s| !s.is_empty())
-        .ok_or(Failure::Login)?;
+        .filter(|s| !s.trim().is_empty())
+        .ok_or(Failure::ClaudeProfile)?;
     let org = auth["orgId"]
         .as_str()
         .or_else(|| auth["storedLoginOrganizationUuid"].as_str())
@@ -44,13 +81,13 @@ async fn identity(client: &Client) -> Result<(String, String)> {
     let plan = auth["subscriptionType"]
         .as_str()
         .filter(|s| {
-            !s.is_empty()
+            !s.trim().is_empty()
                 && s.len() < 40
                 && s.bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"-_ ".contains(&b))
         })
-        .ok_or(Failure::NoLimits)?;
-    Ok((account_key(Service::Claude, &[email, org]), plan.to_owned()))
+        .map(str::to_owned);
+    Ok((account_key(Service::Claude, &[email, org]), plan))
 }
 
 pub async fn read(client: &Client, version: String, consent: bool) -> Result<Reading> {
@@ -60,13 +97,14 @@ pub async fn read(client: &Client, version: String, consent: bool) -> Result<Rea
         .await
         .map_err(|_| Failure::Unavailable)??;
     // A Team weekly cap may still block the 5h window. Missing values must not be interpreted as free capacity.
-    let available = (windows.len() == 2).then(|| windows.iter().all(|w| w.used < 100));
+    let available =
+        (plan.is_some() && windows.len() == 2).then(|| windows.iter().all(|w| w.used < 100));
     Ok(Reading {
         account,
         sample: Sample {
             checked_at: now(),
             version,
-            plan,
+            plan: plan.unwrap_or_default(),
             windows,
             available,
         },
@@ -79,8 +117,12 @@ pub async fn send(
     text: &str,
     permitted: impl FnOnce() -> bool,
 ) -> Result<()> {
-    if identity(client).await?.0 != account {
+    let (current, plan) = identity(client).await?;
+    if current != account {
         return Err(Failure::AccountChanged);
+    }
+    if plan.is_none() {
+        return Err(Failure::ClaudeProfile);
     }
     if !permitted() {
         return Err(Failure::Changed);
@@ -113,6 +155,14 @@ pub async fn send(
     }
 }
 
+pub(super) const SAFE_ARGS: &[&str] = &[
+    "--safe-mode",
+    "--no-chrome",
+    "--tools",
+    "",
+    "--permission-mode",
+    "dontAsk",
+];
 const ROWS: u16 = 54;
 const COLS: u16 = 132;
 fn usage_dialog(client: &Client, consent: bool) -> Result<Vec<Window>> {
@@ -125,19 +175,16 @@ fn usage_dialog(client: &Client, consent: bool) -> Result<Vec<Window>> {
         })
         .map_err(|_| Failure::Start)?;
     let mut cmd = CommandBuilder::new(&client.path);
-    cmd.args([
-        "--safe-mode",
-        "--no-chrome",
-        "--tools",
-        "",
-        "--permission-mode",
-        "dontAsk",
-    ]);
+    cmd.args(SAFE_ARGS);
     cmd.cwd(&client.cwd);
     for key in HIDDEN_ENV {
         cmd.env_remove(key);
     }
     cmd.env("PATH", &client.path_env);
+    #[cfg(target_os = "macos")]
+    if let Some(name) = missing_user() {
+        cmd.env("USER", name);
+    }
     cmd.env("CLAUDE_CODE_SKIP_PROMPT_HISTORY", "1");
     for (k, v) in [
         ("TERM", "xterm-256color"),
@@ -196,6 +243,7 @@ fn read_frames(
     let mut bytes = 0;
     let mut accepted = false;
     let mut moved = false;
+    let mut trust_since = None;
     while Instant::now() < deadline {
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(chunk) => {
@@ -216,10 +264,17 @@ fn read_frames(
         }
         if screen.contains("trust this folder") || screen.contains("trust the files") {
             let dir = consent.ok_or(Failure::TrustRequired)?;
+            // The terminal can draw a path across several frames. If it
+            // stays abbreviated or differs, never approve or infer onboarding.
+            if !accepted
+                && trust_since.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(3)
+            {
+                return Err(Failure::ClaudeWorkspace);
+            }
             if !accepted && typed.is_none() && trust_target(&terminal.screen().contents(), dir)? {
                 // This approval is only reachable after a fresh, explicit UI action.
                 // Current Claude versions initially select "No, exit".
-                let mut lines = screen.lines().map(str::trim);
+                let mut lines = screen.lines().map(dialog_line);
                 if lines
                     .clone()
                     .any(|s| s.starts_with('❯') && s.contains("yes, i trust this folder"))
@@ -239,18 +294,21 @@ fn read_frames(
             continue;
         }
         if login_required(&screen) {
-            return Err(Failure::Login);
+            return Err(Failure::ClaudeExpired);
         }
         if screen.contains("unable to connect to anthropic")
             || screen.contains("failed to connect to api.anthropic")
         {
             return Err(Failure::Unavailable);
         }
-        if screen.contains("choose the text style") || screen.contains("welcome to claude code!") {
+        if screen.contains("choose the text style")
+            || screen.contains("choose your theme")
+            || (screen.contains("welcome to claude code") && screen.contains("let's get started"))
+        {
             return Err(Failure::Interactive);
         }
         if typed.is_none() {
-            if screen.contains("safe mode:") && screen.lines().any(|line| line.trim() == "❯") {
+            if ready_for_usage(&screen) {
                 writer
                     .write_all(b"/usage")
                     .map_err(|_| Failure::Unavailable)?;
@@ -261,11 +319,7 @@ fn read_frames(
         if submitted.is_none() {
             // Enter only after Claude's own menu confirms this is the built-in usage command.
             if typed.is_some_and(|t: Instant| t.elapsed() >= Duration::from_millis(180))
-                && screen.contains("/usage")
-                && screen.contains("show session cost")
-                && screen
-                    .lines()
-                    .any(|line| line.trim_start().starts_with('❯') && line.contains("/usage"))
+                && usage_selected(&screen)
             {
                 writer.write_all(b"\r").map_err(|_| Failure::Unavailable)?;
                 submitted = Some(Instant::now());
@@ -292,15 +346,49 @@ fn read_frames(
     }
     if stale(&screen) {
         Err(Failure::Cached)
+    } else if typed.is_none() {
+        Err(Failure::ClaudeScreen)
     } else if submitted.is_none() {
-        Err(Failure::Interactive)
+        Err(Failure::ClaudeMenu)
     } else {
         Err(Failure::Format)
     }
 }
 
-fn trust_target(screen: &str, dir: &std::path::Path) -> Result<bool> {
-    let metadata = std::fs::symlink_metadata(dir).map_err(|_| Failure::TrustRequired)?;
+fn dialog_line(line: &str) -> &str {
+    // The official macOS prompt uses a non-breaking space after ❯.
+    line.trim_matches(|c: char| c == '│' || c.is_whitespace())
+}
+
+fn ready_for_usage(screen: &str) -> bool {
+    screen.contains("safe mode:")
+        && screen.lines().any(|line| {
+            // A new installation may display a suggestion in an empty prompt.
+            dialog_line(line).strip_prefix('❯').is_some_and(|text| {
+                let hint = text.trim();
+                hint.is_empty() || hint.starts_with("try \"") || hint.starts_with("try “")
+            })
+        })
+}
+
+fn usage_selected(screen: &str) -> bool {
+    screen.contains("show session cost")
+        && screen.lines().any(|line| {
+            dialog_line(line)
+                .strip_prefix('❯')
+                .and_then(|text| text.trim_start().strip_prefix("/usage"))
+                .is_some_and(|rest| {
+                    // The menu description may be on the selected line or
+                    // below the input. Never submit arguments or a near match.
+                    rest.is_empty()
+                        || (rest.starts_with(char::is_whitespace)
+                            && rest.trim_start().starts_with("show session cost"))
+                })
+        })
+}
+
+pub(super) fn empty_workspace(dir: &std::path::Path) -> Result<()> {
+    let metadata = std::fs::symlink_metadata(dir).map_err(|_| Failure::ClaudeWorkspace)?;
     if dir.file_name() != Some(std::ffi::OsStr::new("usage-workspace"))
         || !metadata.is_dir()
         || metadata.is_symlink()
@@ -309,18 +397,23 @@ fn trust_target(screen: &str, dir: &std::path::Path) -> Result<bool> {
             .next()
             .is_some()
     {
-        return Err(Failure::TrustRequired);
+        return Err(Failure::ClaudeWorkspace);
     }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         if metadata.file_attributes() & 0x400 != 0 {
-            return Err(Failure::TrustRequired);
+            return Err(Failure::ClaudeWorkspace);
         }
     }
+    Ok(())
+}
+
+fn trust_target(screen: &str, dir: &std::path::Path) -> Result<bool> {
+    empty_workspace(dir)?;
     let mut names = vec![
         dir.to_owned(),
-        dir.canonicalize().map_err(|_| Failure::TrustRequired)?,
+        dir.canonicalize().map_err(|_| Failure::ClaudeWorkspace)?,
     ];
     if let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
         if let Ok(relative) = dir.strip_prefix(home) {
@@ -329,10 +422,17 @@ fn trust_target(screen: &str, dir: &std::path::Path) -> Result<bool> {
     }
     // Ignore decorative vertical borders, never accept a partial path.
     Ok(names.iter().filter_map(|n| n.to_str()).any(|n| {
-        let target = n.trim_start_matches(r"\\?\").replace('\\', "/");
         screen.lines().any(|line| {
-            let value = line.trim_matches(['│', ' ']).replace('\\', "/");
-            value == target || (cfg!(windows) && value.eq_ignore_ascii_case(&target))
+            let value = line.trim_matches(['│', ' ']);
+            #[cfg(windows)]
+            {
+                let target = n.trim_start_matches(r"\\?\").replace('\\', "/");
+                value.replace('\\', "/").eq_ignore_ascii_case(&target)
+            }
+            #[cfg(not(windows))]
+            {
+                value == n
+            }
         })
     }))
 }
@@ -527,6 +627,34 @@ fn parse_deadline(line: &str, now: i64, period: Period) -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_and_suggested_prompts_still_require_the_exact_builtin_menu() {
+        for p in ["❯", "❯\u{a0} ", "│ ❯\u{a0}try \"an example\" │"] {
+            assert!(ready_for_usage(&format!(
+                "welcome to claude code!\nsafe mode: on\n{p}"
+            )));
+        }
+        for p in ["❯ no, exit", "❯ accept", "❯ /login", "❯ previous text"] {
+            assert!(!ready_for_usage(&format!("safe mode: on\n{p}")));
+        }
+        assert!(!ready_for_usage("❯\u{a0}"));
+        assert!(usage_selected(
+            "❯\u{a0}/usage   show session cost, plan usage, and activity stats"
+        ));
+        assert!(usage_selected("❯ /usage\n show session cost, plan usage"));
+        for other in [
+            "❯ /usage-credits",
+            "❯ text/usage",
+            "❯ /usageMore",
+            "/usage",
+            "❯ /usage extra",
+            "❯ /usageshow session cost",
+        ] {
+            assert!(!usage_selected(&format!("{other}\nshow session cost")));
+        }
+        assert!(!usage_selected("❯ /usage"));
+    }
 
     fn ts(date: &str) -> i64 {
         chrono::DateTime::parse_from_rfc3339(date)

@@ -2,6 +2,26 @@
 use super::*;
 use tokio::sync::watch;
 
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[ignore = "explicit opt-in: requires an existing Claude subscription login and a process without USER"]
+async fn macos_existing_claude_login_survives_missing_user() {
+    assert!(std::env::var_os("USER").is_none_or(|v| v.is_empty()));
+    let bin = std::env::var("WATCHER_TEST_CLAUDE").expect("set the absolute path to Claude Code");
+    let dir = tempfile::tempdir().unwrap();
+    let client = Client::resolve(Service::Claude, &bin, dir.path()).unwrap();
+    // Check only authentication. Never log the response, start a login or issue a prompt.
+    let out = client
+        .output(&["auth", "status", "--json"], None, 10)
+        .await
+        .unwrap();
+    let state = serde_json::from_slice(&out).expect("expected an auth status object");
+    assert!(
+        claude::subscription(&state),
+        "subscription was not recognized"
+    );
+}
+
 const CODEX_LOGIN: &str = r#"#!/bin/sh
 set -eu
 test "$*" = "app-server --stdio"
@@ -31,7 +51,12 @@ echo '{"id":4,"result":{"status":"canceled"}}'
 const CLAUDE_LOGIN: &str = r#"#!/bin/sh
 set -eu
 case "$*" in
- "auth status --json") echo '{"loggedIn":false}'; exit 1;;
+ "auth status --json")
+    if test -f ../login-started; then
+        echo '{"loggedIn":true,"authMethod":"claude.ai"}'
+        exit 0
+    fi
+    echo '{"loggedIn":false}'; exit 1;;
  "auth login --claudeai")
     test -z "$(printenv BROWSER || true)"
     echo 'SECRET provider response'
@@ -134,6 +159,30 @@ async fn claude_launches_its_own_flow_only_on_request_and_never_sends_a_prompt()
 }
 
 #[tokio::test]
+async fn claude_rechecks_delayed_login_without_restarting_the_browser() {
+    for persisted in [true, false] {
+        let script = CLAUDE_LOGIN
+            .replace("touch ../login-started", "echo start >> ../login-started")
+            .replace("if test -f ../login-started; then", if persisted {
+                "if test -f ../login-started && test ! -f ../pending; then touch ../pending; echo '{\"loggedIn\":false}'; exit 1; fi\n    if test -f ../pending; then"
+            } else { "if false; then" });
+        let f = fixture(Service::Claude, &script);
+        let (_stop, mut rx) = watch::channel(false);
+        let result = f.client.sign_in(false, &mut rx, |_| unreachable!()).await;
+        if persisted {
+            result.unwrap();
+        } else {
+            assert!(matches!(result, Err(Failure::ClaudeNotSaved)));
+        }
+        assert_eq!(
+            fs::read_to_string(f.dir.path().join("login-started")).unwrap(),
+            "start\n"
+        );
+        assert!(!f.dir.path().join("unexpected").exists());
+    }
+}
+
+#[tokio::test]
 async fn existing_subscriptions_are_reused_and_other_auth_is_never_overwritten() {
     for (svc, script, other) in [
         (
@@ -193,16 +242,32 @@ async fn an_unauthorized_limit_read_does_not_start_a_background_login() {
 }
 
 #[tokio::test]
+async fn a_signed_out_api_credential_is_not_replaced_with_a_subscription_login() {
+    for field in [
+        r#""authMethod":"api_key""#,
+        r#""apiKeySource":"apiKeyHelper""#,
+        r#""apiProvider":"bedrock""#,
+    ] {
+        let script = CLAUDE_LOGIN.replace(
+            r#""loggedIn":false"#,
+            &format!(r#""loggedIn":false,{field}"#),
+        );
+        let f = fixture(Service::Claude, &script);
+        let (_tx, mut rx) = watch::channel(false);
+        let result = f.client.sign_in(false, &mut rx, |_| unreachable!()).await;
+        assert!(matches!(result, Err(Failure::OtherLogin)));
+        assert!(!f.dir.path().join("login-started").exists());
+    }
+}
+
+#[tokio::test]
 async fn a_locked_credential_store_is_not_a_request_to_start_another_login() {
     for replacement in ["exit 1", "echo 'not json'; exit 2", "echo '{}'; exit 0"] {
         let program = CLAUDE_LOGIN.replace(r#"echo '{"loggedIn":false}'; exit 1"#, replacement);
         let f = fixture(Service::Claude, &program);
         let (_tx, mut rx) = watch::channel(false);
         let result = f.client.sign_in(true, &mut rx, |_| unreachable!()).await;
-        assert!(matches!(
-            result,
-            Err(Failure::Unavailable | Failure::Format)
-        ));
+        assert!(matches!(result, Err(Failure::ClaudeAuth)));
         assert!(!f.dir.path().join("login-started").exists());
     }
 }
@@ -288,4 +353,159 @@ exec /usr/bin/env -i HOME="$PWD" CODEX_HOME="$PWD" PATH=/usr/bin:/bin BROWSER=/u
     );
     assert!(matches!(outcome, Err(Failure::Browser)));
     assert!(!f.client.cwd.join("auth.json").exists());
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[ignore = "requires explicit read-only access to the current Claude subscription"]
+async fn macos_first_launch_recognizes_existing_login_and_waits_for_trust() {
+    let bin = std::env::var("WATCHER_TEST_CLAUDE").expect("set the absolute path to Claude Code");
+    let root = tempfile::tempdir().unwrap();
+    let dir = root
+        .path()
+        .join("Library/Application Support/Watcher/usage-workspace");
+    fs::create_dir_all(&dir).unwrap();
+    let client = Client::resolve(Service::Claude, &bin, &dir).unwrap();
+    // Never opt in to folder trust during a test, even for a temporary directory.
+    assert!(matches!(client.read().await, Err(Failure::TrustRequired)));
+    assert!(dir.read_dir().unwrap().next().is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[ignore = "requires explicit read-only access to Claude Code and an existing trusted Watcher workspace"]
+async fn macos_official_claude_reads_trusted_usage_without_login_or_a_prompt() {
+    let bin = std::env::var("WATCHER_TEST_CLAUDE").expect("set the absolute path to Claude Code");
+    let dir = PathBuf::from(
+        std::env::var_os("WATCHER_TEST_CLAUDE_WORKSPACE").expect("set the authorized workspace"),
+    );
+    assert!(dir.is_absolute());
+    claude::empty_workspace(&dir).unwrap();
+    let client = Client::resolve(Service::Claude, &bin, &dir).unwrap();
+    let reading = client.read().await.expect("read-only usage screen");
+    assert!(!reading.sample.windows.is_empty());
+    assert!(!reading.account.is_empty());
+}
+
+#[tokio::test]
+async fn subscribed_claude_waits_for_first_run_and_keeps_missing_identity_distinct() {
+    for (message, issue) in [
+        ("Welcome to Claude Code v2.1.358\\r\\nChoose the text style that looks best with your terminal", "setup"),
+        ("OAuth token has expired. Please run /login", "expired"),
+    ] {
+        let script = CLAUDE.replace("    stty raw -echo", &format!(
+            "    stty raw -echo\n    printf '{message}\\r\\n'\n    dd bs=1 count=1 > ../unexpected-input 2>/dev/null\n    exit 64"
+        ));
+        let f = fixture(Service::Claude,&script);
+        let result = f.client.read().await;
+        match issue {
+            "setup" => assert!(matches!(result,Err(Failure::Interactive))),
+            _ => assert!(matches!(result,Err(Failure::ClaudeExpired))),
+        }
+        assert!(!f.dir.path().join("login-started").exists());
+        assert!(fs::metadata(f.dir.path().join("unexpected-input")).map_or(true, |m| m.len()==0));
+    }
+    let script = CLAUDE.replace(r#""email":"user@example.invalid""#, r#""email":null"#);
+    let f = fixture(Service::Claude, &script);
+    assert!(matches!(f.client.read().await, Err(Failure::ClaudeProfile)));
+    assert!(!f.dir.path().join("login-started").exists());
+}
+
+#[tokio::test]
+async fn a_missing_plan_label_allows_reading_but_never_a_send() {
+    let script = CLAUDE.replace(r#""subscriptionType":"team""#, r#""subscriptionType":null"#);
+    let f = fixture(Service::Claude, &script);
+    let r = f.client.connect_claude().await.unwrap();
+    assert_eq!(r.sample.windows.len(), 2);
+    assert!(r.sample.available.is_none());
+    let area = PrivateRun::create(f.dir.path()).unwrap();
+    assert!(matches!(
+        f.client
+            .send(&r.account, &[Period::FiveHour], "test", &area, || panic!(
+                "no dispatch without a verified plan"
+            ))
+            .await,
+        Err(Failure::ClaudeProfile)
+    ));
+    assert!(!area.root().join("work/input").exists());
+    area.cleanup().unwrap();
+}
+
+#[tokio::test]
+async fn first_claude_connection_recovers_in_order_without_reauth_or_a_model_turn() {
+    use crate::{
+        engine::Engine,
+        model::{now, ClaudeIssue, ConnectionIssue},
+    };
+    let script = CLAUDE
+        .replace(
+            "auth)\n",
+            r#"auth)
+    if test "$2" != status; then touch ../unexpected; exit 64; fi
+    if test ! -f ../signed-in; then echo '{"loggedIn":false,"authMethod":"none"}'; exit 1; fi
+"#,
+        )
+        .replace(
+            "    stty raw -echo",
+            r#"    stty raw -echo
+    if test ! -f ../configured; then
+        printf 'Welcome to Claude Code v2.1.358\r\nChoose the text style\r\n'
+        exec sleep 4
+    fi"#,
+        )
+        .replace("-p)\n", "-p)\n    touch ../unexpected; exit 64\n");
+    let f = fixture(Service::Claude, &script);
+    let svc = Service::Claude;
+    let mut engine = Engine::open(&f.dir.path().join("first.sqlite3")).unwrap();
+    for issue in [
+        ClaudeIssue::SignedOut,
+        ClaudeIssue::Setup,
+        ClaudeIssue::Trust,
+    ] {
+        let check = engine.begin(svc, true, false, now()).unwrap();
+        assert!(engine
+            .complete(&check, f.client.read().await)
+            .unwrap()
+            .delivery
+            .is_none());
+        engine.release(svc, None);
+        let status = engine.status(svc);
+        assert_eq!(status.claude_issue, Some(issue));
+        assert!(!engine.data.settings.services.claude.auto_send);
+        assert!(engine.status(Service::Codex).claude_issue.is_none());
+        match issue {
+            ClaudeIssue::SignedOut => {
+                fs::write(f.dir.path().join("signed-in"), b"").unwrap();
+                let (_tx, mut rx) = watch::channel(false);
+                f.client
+                    .sign_in(false, &mut rx, |_| unreachable!())
+                    .await
+                    .unwrap();
+            }
+            ClaudeIssue::Setup => {
+                assert_eq!(status.connection, Some(ConnectionIssue::Setup));
+                assert!(engine.begin(svc, true, true, now()).is_none());
+                fs::write(f.dir.path().join("configured"), b"").unwrap();
+            }
+            ClaudeIssue::Trust => {
+                assert!(status.needs_trust);
+                assert!(engine.begin(svc, false, false, now() + 3600).is_none());
+            }
+            _ => unreachable!(),
+        }
+    }
+    let check = engine.begin(svc, true, true, now()).unwrap();
+    assert!(engine
+        .complete(&check, f.client.connect_claude().await)
+        .unwrap()
+        .delivery
+        .is_none());
+    engine.release(svc, None);
+    let status = engine.status(svc);
+    assert!(status.error.is_none() && status.connection.is_none() && !status.needs_trust);
+    assert!(status.claude_issue.is_none());
+    assert_eq!(status.sample.unwrap().windows.len(), 2);
+    assert!(!f.dir.path().join("unexpected").exists());
+    let history = serde_json::to_string(&engine.history().unwrap()).unwrap();
+    assert!(!history.contains("user@example.invalid") && !history.contains("company"));
 }

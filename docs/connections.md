@@ -2,7 +2,7 @@
 
 [Watcher](../README.md) · [한국어](connections.ko.md) · [Data and cleanup](privacy.md)
 
-**Watcher 1.1.0 · reviewed 29 December 2026.** Guided setup is experimental and uses the official local client. Watcher has no web automation, password field or cookie import.
+**Watcher 1.1.1 · reviewed 29 December 2026.** Guided setup is experimental and uses the official local client. Watcher has no web automation, password field or cookie import.
 
 ![Dashboard showing both connection options with auto-send off, using simulated data](images/connect.png)
 
@@ -18,6 +18,34 @@
 | Check the next timer | When a five-hour window was idle, check for a future reset time after delivery. Weekly-only accounts have no five-hour check. | Check for a new session deadline if the session was idle. A deadline already present before sending is reported separately. |
 
 A successful sign-in alone never enables a rule. A new rule needs a recent supported reading for its selected windows. You can arm a rule while an identified limit is exhausted. Dispatch waits for positive availability. If the provider returns incomplete information, leave auto-send off and compare the provider’s own Usage page.
+
+## Claude first run
+
+If Codex works and Claude still asks you to connect, leave Codex as it is. Claude Code can report a valid subscription sign-in before its interactive setup is complete.
+
+<details>
+<summary>Find the Claude code and the sign-in check on the dashboard (example data)</summary>
+
+![The Claude card shows CC-SIGNED_OUT and I already signed in. Codex stays connected.](images/claude-sign-in.png)
+
+</details>
+
+1. Unlock the Mac. If you signed in from Terminal, choose **I already signed in** on the Claude card. This checks the selected tool again without opening a browser. If you have multiple copies, compare the executable under **Settings → Account connections** with the one you used.
+2. For **CC-SETUP** or **CC-PROMPT**, choose **Open setup**. Check the official executable and empty `usage-workspace` path, then select **Open in terminal**. Finish the prompts yourself. When the message input appears, close that window without sending anything. Select **Check again** in Watcher. If the terminal did not open, choose **Show tool in folder** and open the verified tool manually.
+3. For **CC-TRUST**, review **Connect folder**. Approve only the empty folder shown in Watcher. If the path is unexpected or the folder contains files, stop. Do not delete files to make this check pass.
+4. Compare the limits with Claude’s Usage page. Leave auto-send off until the account and available limits are clear.
+
+On **v1.1.0**, you can open the same interactive Claude Code client once, finish its prompts, exit without sending a message, and refresh Watcher. Update to v1.1.1 for the macOS login fix.
+
+| Code on the Claude card | What to check |
+| --- | --- |
+| `CC-SIGNED_OUT`, `CC-EXPIRED` | Check the same Mac user and subscription sign-in. Retry the read first. Sign in through Claude Code if required. |
+| `CC-AUTH_STATUS`, `CC-PROFILE`, `CC-LOGIN_METHOD` | The tool did not confirm a usable subscription identity. Unlock the Mac, check the selected tool and use the subscription sign-in. Watcher leaves API credentials alone. |
+| `CC-WORKSPACE` | Watcher could not confirm the folder. Check its exact path and contents before trying again. |
+| `CC-USAGE_MENU`, `CC-USAGE_FORMAT`, `CC-CACHED` | Check the client version and the built-in usage screen. A changed menu or stale reading can prevent verification. |
+| `CC-START`, `CC-READ`, `CC-TIMEOUT` | Check the selected executable and network, then refresh. |
+
+To report a problem, click the code to copy a line such as `Watcher 1.1.1 · macOS · Claude Code · CC-SETUP`. Share only that line. Keep account details, terminal output, logs and login URLs private.
 
 ## Why the official tools are needed
 
@@ -44,6 +72,7 @@ The user signs in to [Claude Code itself](https://code.claude.com/docs/en/authen
 | Official packages | Checked the pinned SHA-512, size and extraction of both tools on both architectures for macOS and Windows. Ran the installed versions in temporary directories on Apple Silicon. |
 | Sign-in boundary | In an empty Codex profile, an unauthenticated quota request failed, the login flow returned a provider URL with a local callback, and cancellation succeeded. In an offline disposable Linux environment Claude Code requested a browser through a test opener. Neither test approved a real account. |
 | Existing tools | Claude five-hour and weekly data and weekly-only Codex data have been observed with existing clients. A later reset time alone cannot establish which request started a new window. |
+| macOS first run | With Claude Code 2.1.358, removing `USER` reproduced a missed sign-in. Supplying the OS username to the Claude process restored the sign-in. A new empty workspace stopped for permission. An already trusted workspace returned usage. No message was sent. |
 | Automated tests | Synthetic provider processes, SQLite restarts and browser fixtures cover eligibility, cancellations, account changes, stale reads, network recovery, ambiguous replies, clock changes and one-shot delivery. The power test uses a recording substitute. |
 | Still open | Clean-profile sign-in through the actual browsers, a live Plus five-hour transition, a new paid subscription turn and its timing, device sleep and closed-lid behavior, and runtime testing on Windows. |
 

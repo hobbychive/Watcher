@@ -64,6 +64,7 @@ struct Dashboard {
     history: Vec<Activity>,
     auto_start: Option<bool>,
     version: &'static str,
+    platform: &'static str,
     workspace: String,
     update: UpdateInfo,
     fault: Option<String>,
@@ -94,6 +95,7 @@ fn dashboard(app: AppHandle) -> Result<Dashboard, String> {
         history: engine.history()?,
         auto_start,
         version: env!("CARGO_PKG_VERSION"),
+        platform: std::env::consts::OS,
         workspace: desktop.workspace.to_string_lossy().into_owned(),
         update,
         fault: engine.fault.clone(),
@@ -397,6 +399,7 @@ pub fn run() {
             connect::cancel_connection,
             connect::connection_help,
             connect::show_claude_tool,
+            connect::open_claude_setup,
             connect_claude,
             check_updates
         ])

@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   LoaderCircle,
+  SquareTerminal,
   ShieldCheck,
   X,
 } from 'lucide-react'
@@ -15,19 +16,24 @@ import { accounts, names, type Service, type ConnectionPreview, type ConnectionP
 
 type Props = {
   service: Service
+  setupWorkspace?: string
   progress?: ConnectionProgress | null
   close: () => void
   refresh: () => Promise<void>
 }
 
-export function Connection({ service, progress, close, refresh }: Props) {
+export function Connection({ service, setupWorkspace, progress, close, refresh }: Props) {
   const { t, native } = useLocale()
   const dialog = useRef<HTMLDialogElement>(null)
   const [preview, setPreview] = useState<ConnectionPreview>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [cancelling, setCancelling] = useState(false)
-  const title = t('connectAccount', { account: accounts[service] })
+  const [launched, setLaunched] = useState(false)
+  const [launching, setLaunching] = useState(false)
+  const [setupError, setSetupError] = useState('')
+  const setup = service === 'claude' && (launched || Boolean(setupWorkspace && preview?.executable))
+  const title = setup ? t('claudeSetupTitle') : t('connectAccount', { account: accounts[service] })
   const tool = names[service]
   const active = pending || Boolean(progress)
   const installing = preview?.version != null
@@ -51,6 +57,29 @@ export function Connection({ service, progress, close, refresh }: Props) {
       current = false
     }
   }, [service, active, error, preview])
+
+  async function runSetup() {
+    if (!preview?.executable || launching || active) return
+    setLaunching(true)
+    setSetupError('')
+    try {
+      if (launched) {
+        await invoke('refresh', { service: 'claude' })
+        await refresh()
+        close()
+      } else {
+        await invoke('open_claude_setup', {
+          revision: preview.revision,
+          executable: preview.executable,
+        })
+        setLaunched(true)
+      }
+    } catch (e) {
+      setSetupError(String(e))
+    } finally {
+      setLaunching(false)
+    }
+  }
 
   async function connect() {
     if (!preview || active) return
@@ -136,6 +165,32 @@ export function Connection({ service, progress, close, refresh }: Props) {
             </>
           ) : !preview ? (
             <span>{t('checkingTool')}</span>
+          ) : setup ? (
+            <>
+              {launched ? (
+                <p role="status">{t('setupReturn')}</p>
+              ) : (
+                <>
+                  <div className="tool-detail">
+                    <strong>{t('setupTool')}</strong>
+                    <code>{preview.executable}</code>
+                  </div>
+                  <p>{t('setupSteps')}</p>
+                  <code>{setupWorkspace}</code>
+                  <p>{t('setupPrivacy')}</p>
+                </>
+              )}
+              {setupError && <Alert error>{native(setupError)}</Alert>}
+              {!launched && (
+                <button
+                  type="button"
+                  className="text-button mt-3"
+                  onClick={() => void invoke('show_claude_tool').catch(e => setSetupError(String(e)))}
+                >
+                  {t('revealClaude')} <ArrowUpRight size={14} />
+                </button>
+              )}
+            </>
           ) : (
             <>
               <div className="tool-detail">
@@ -193,14 +248,27 @@ export function Connection({ service, progress, close, refresh }: Props) {
             onClick={() => void cancel()}
             disabled={active && (!progress || stage === 'checking' || cancelling)}
           >
-            {active ? t('cancelConnect') : error ? t('close') : t('cancel')}
+            {active ? t('cancelConnect') : error || launched ? t('close') : t('cancel')}
           </button>
-          {!active && !error && preview && (
-            <button type="button" className="button primary" onClick={() => void connect()}>
-              {installing ? <Download size={15} /> : <ExternalLink size={15} />}
-              {t(installing ? 'installConnect' : 'continueConnect')}
-            </button>
-          )}
+          {!active &&
+            !error &&
+            preview &&
+            (setup ? (
+              <button
+                type="button"
+                className="button primary"
+                disabled={launching}
+                onClick={() => void runSetup()}
+              >
+                {launching ? <LoaderCircle size={15} className="spin" /> : <SquareTerminal size={15} />}
+                {t(launched ? 'setupCheck' : 'setupLaunch')}
+              </button>
+            ) : (
+              <button type="button" className="button primary" onClick={() => void connect()}>
+                {installing ? <Download size={15} /> : <ExternalLink size={15} />}
+                {t(installing ? 'installConnect' : 'continueConnect')}
+              </button>
+            ))}
         </div>
       </div>
     </dialog>

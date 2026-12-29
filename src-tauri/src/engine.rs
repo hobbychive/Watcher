@@ -1,8 +1,8 @@
 use crate::{
     cli::{Failure, Result as CliResult},
     model::{
-        now, Activity, ConnectionIssue, Pair, Period, Reading, Rule, Service, Settings, Status,
-        TimerObservation,
+        now, Activity, ClaudeIssue, ConnectionIssue, Pair, Period, Reading, Rule, Service,
+        Settings, Status, TimerObservation,
     },
     store::{Data, Delivery, Entry, Store},
 };
@@ -31,6 +31,27 @@ pub struct Check {
 pub struct Outcome {
     pub delivery: Option<Delivery>,
     pub notification: Option<String>,
+}
+
+fn claude_issue(error: &Failure) -> ClaudeIssue {
+    match error {
+        Failure::Missing(_) => ClaudeIssue::Missing,
+        Failure::Start => ClaudeIssue::Start,
+        Failure::Login => ClaudeIssue::SignedOut,
+        Failure::ClaudeExpired => ClaudeIssue::Expired,
+        Failure::ClaudeAuth => ClaudeIssue::AuthStatus,
+        Failure::OtherLogin => ClaudeIssue::LoginMethod,
+        Failure::ClaudeProfile => ClaudeIssue::Profile,
+        Failure::Interactive => ClaudeIssue::Setup,
+        Failure::TrustRequired => ClaudeIssue::Trust,
+        Failure::ClaudeWorkspace => ClaudeIssue::Workspace,
+        Failure::ClaudeScreen => ClaudeIssue::Prompt,
+        Failure::ClaudeMenu => ClaudeIssue::UsageMenu,
+        Failure::Cached => ClaudeIssue::Cached,
+        Failure::Format | Failure::NoLimits => ClaudeIssue::UsageFormat,
+        Failure::Timeout => ClaudeIssue::Timeout,
+        _ => ClaudeIssue::Read,
+    }
 }
 
 impl Engine {
@@ -313,11 +334,18 @@ impl Engine {
                     entries.push(Entry::new(svc, "error", &text));
                 }
                 tracker.status.needs_trust = matches!(error, Failure::TrustRequired);
+                tracker.status.claude_issue =
+                    (svc == Service::Claude).then(|| claude_issue(&error));
                 tracker.status.connection = match error {
                     Failure::Missing(_) => Some(ConnectionIssue::Missing),
-                    Failure::Login => Some(ConnectionIssue::Login),
+                    Failure::Login | Failure::ClaudeExpired => Some(ConnectionIssue::Login),
+                    Failure::ClaudeProfile
+                    | Failure::OtherLogin
+                    | Failure::ClaudeAuth
+                    | Failure::ClaudeMenu
+                    | Failure::ClaudeWorkspace => Some(ConnectionIssue::Unsupported),
                     Failure::NoLimits | Failure::Format => Some(ConnectionIssue::Unsupported),
-                    Failure::Interactive => Some(ConnectionIssue::Setup),
+                    Failure::Interactive | Failure::ClaudeScreen => Some(ConnectionIssue::Setup),
                     Failure::TrustRequired => Some(ConnectionIssue::Trust),
                     // A network error after an expired sign-in is not
                     // evidence that the account has recovered.

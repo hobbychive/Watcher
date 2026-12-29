@@ -289,7 +289,6 @@ export default function App() {
                 }
                 refresh={s => void invoke('refresh', { service: s ?? null })}
                 beginConnection={setSetup}
-                revealClaude={() => void invoke('show_claude_tool')}
                 checkUsage={s => void invoke('connection_help', { page: s + 'Usage' })}
                 connect={() =>
                   setDialog({
@@ -330,6 +329,11 @@ export default function App() {
         {(setup || data.connection) && (
           <Connection
             service={setup ?? data.connection!.service}
+            setupWorkspace={
+              setup === 'claude' && data.providers.claude.connection === 'setup'
+                ? data.workspace
+                : undefined
+            }
             progress={data.connection}
             refresh={load}
             close={() => setSetup(undefined)}

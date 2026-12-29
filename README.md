@@ -39,22 +39,22 @@ Watcher runs in the macOS menu bar or Windows system tray. It uses the official 
 
 ## Downloads
 
-### [Watcher v1.1.0](https://github.com/hobbychive/Watcher/releases/tag/v1.1.0)
+### [Watcher v1.1.1](https://github.com/hobbychive/Watcher/releases/tag/v1.1.1)
 
-[Connect an account from Watcher](#connect-from-watcher), see Claude Code’s weekly usage and choose used or remaining quota for each service. Guided setup is experimental. Wake scheduling and auto-send are optional and start off.
+This update fixes a case where Watcher on macOS missed an existing Claude Code sign-in. If Codex connects and Claude still needs attention, follow the [Claude first-run guide](docs/connections.md#claude-first-run). Guided setup is experimental. Wake scheduling and auto-send are optional and start off.
 
 Already using Watcher? Choose **Settings → Updates → Check for updates**. The check leaves the app running. Only **Install and restart** applies the update.
 
 | Platform | Package | Verification |
 | --- | --- | --- |
-| macOS 12+ · Apple Silicon and Intel | [Universal DMG](https://github.com/hobbychive/Watcher/releases/download/v1.1.0/Watcher_1.1.0_universal.dmg) | Universal package and local signature verified. |
-| Windows 10/11 · x64 | [Windows installer](https://github.com/hobbychive/Watcher/releases/download/v1.1.0/Watcher_1.1.0_x64-setup.exe) | Cross-built on macOS. Package and imports checked. Awaiting a Windows runtime test. |
+| macOS 12+ · Apple Silicon and Intel | [Universal DMG](https://github.com/hobbychive/Watcher/releases/download/v1.1.1/Watcher_1.1.1_universal.dmg) | Universal package and local signature verified. |
+| Windows 10/11 · x64 | [Windows installer](https://github.com/hobbychive/Watcher/releases/download/v1.1.1/Watcher_1.1.1_x64-setup.exe) | Cross-built on macOS. Package and imports checked. Awaiting a Windows runtime test. |
 
 ### Installing the Mac app for the first time
 
 Watcher has a local ad hoc signature. It has no Apple Developer ID signature or Apple notarization. Gatekeeper may block the first launch.
 
-1. Download the DMG and `SHA256SUMS` from the **same version** of [hobbychive/Watcher on GitHub Releases](https://github.com/hobbychive/Watcher/releases). Find the line for your DMG in the [v1.1.0 checksum file](https://github.com/hobbychive/Watcher/releases/download/v1.1.0/SHA256SUMS) or the equivalent file for your version.
+1. Download the DMG and `SHA256SUMS` from the **same version** of [hobbychive/Watcher on GitHub Releases](https://github.com/hobbychive/Watcher/releases). Find the line for your DMG in the [v1.1.1 checksum file](https://github.com/hobbychive/Watcher/releases/download/v1.1.1/SHA256SUMS) or the equivalent file for your version.
 2. Compare all 64 hexadecimal characters with the SHA-256 of your download. In the Mac **Shortcuts** app, create a shortcut with **Select File → Generate Hash** (choose **SHA256**) **→ Show Result**, run it and select the DMG. If you prefer Terminal, type `shasum -a 256` followed by a space, drag the DMG into the window and press Return. Stop if the source or checksum does not match.
 3. Open the verified DMG, drag **Watcher.app** into **Applications**, then eject the disk image. Open Watcher from **Applications** once before enabling **Start at login**.
 4. If macOS says it cannot verify the developer or check for malware, dismiss the warning. Only if you trust this copy, go to **System Settings → Privacy & Security → Security** and click **Open Anyway** beside Watcher. Authenticate if requested, check the app name again and confirm **Open**. The button appears after a blocked launch. A managed Mac may prohibit exceptions.
@@ -71,14 +71,14 @@ If you normally use Claude or ChatGPT in a browser, you can now start in Watcher
 
 1. Select **Connect Claude** or **Connect ChatGPT**. Review the existing tool path. If no tool is found, **Install and connect** downloads the displayed version from the provider’s official npm package after you approve. Watcher verifies it and installs it in its own data folder. No Node.js installation, system PATH change or global package manager is needed.
 2. Complete the official Claude Code or Codex sign-in in your default browser if prompted. Return to Watcher within five minutes. Approval belongs to that tool. If you cancel, a completed installation stays on this computer. Watcher never asks for a password, cookie or login code.
-3. For Claude Code, review **Connect folder** separately if prompted. Approve only the empty Watcher folder. If Claude Code needs extra first-run steps, choose **Show tool in folder**, open the official tool and finish its setup, then retry. Watcher cannot accept provider terms or complete an organization’s login for you.
+3. Claude Code may need a few more steps. Select **Open setup → Open in terminal**, review the tool path and follow the prompts. Once the message input appears, close that terminal window without sending anything and select **Check again**. If asked to **Connect folder**, approve only the dedicated empty Watcher folder.
 4. Verify the actual percentages and reset times on the dashboard against the provider’s Usage page. If no supported limits are available, use **Check usage** to consult the provider. Monitoring does not require auto-send. To opt in, [configure a message](#optional-auto-send) only after a fresh, supported reading.
 
 Existing subscription sign-ins are reused. **Settings → Account connections** keeps the executable override for advanced users. If your tool uses an API key, Watcher leaves those credentials alone and cannot monitor that connection. See [connection details and verification](docs/connections.md).
 
 ### Use an existing CLI
 
-1. If you have already signed in to [Claude Code](https://code.claude.com/docs/en/setup) or [Codex CLI](https://developers.openai.com/codex/cli/), open Watcher. You can keep using the same tool and account.
+1. If you have already signed in to [Claude Code](https://code.claude.com/docs/en/setup) or [Codex CLI](https://developers.openai.com/codex/cli/), open Watcher. If Claude still asks you to sign in, select **I already signed in** to recheck just Claude. If needed, share the **CC-…** code on the Claude card. No logs or account details are needed.
 2. Check the service on the dashboard and turn off any service you do not use. If the tool is missing, choose **Settings → Account connections** and enter its absolute executable path.
 3. If Claude Code requests folder trust, review the path in **Connect folder**. Watcher only offers to connect its dedicated empty usage folder. You can cancel and keep using Codex.
 4. Open the menu bar or tray icon to see usage, refresh, pause or reopen the dashboard. Closing the window keeps monitoring active. Choose **Quit Watcher** to stop it.

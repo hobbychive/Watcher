@@ -164,19 +164,11 @@ async fn codex(
 }
 
 async fn claude(client: &Client, reauth: bool, cancel: &mut Cancel) -> Result<()> {
-    let bytes = client
-        .output(&["auth", "status", "--json"], None, 10)
-        .await?;
-    let auth: Value = serde_json::from_slice(&bytes).map_err(|_| Failure::Format)?;
-    if auth["loggedIn"] == true {
-        if !super::claude::subscription(&auth) {
-            return Err(Failure::OtherLogin);
-        }
-        if !reauth {
-            return Ok(());
-        }
-    } else if auth["loggedIn"] != false {
-        return Err(Failure::Format);
+    match super::claude::auth_status(client).await {
+        // A previous signed-out result can be stale after a terminal login.
+        Ok(_) if !reauth => return Ok(()),
+        Ok(_) | Err(Failure::Login) => {}
+        Err(error) => return Err(error),
     }
     if *cancel.borrow() {
         return Err(Failure::Cancelled);
@@ -194,10 +186,37 @@ async fn claude(client: &Client, reauth: bool, cancel: &mut Cancel) -> Result<()
         biased;
         _=cancelled(cancel)=>Err(Failure::Cancelled),
         _=expired()=>Err(Failure::Approval),
-        exit=child.wait()=>return if exit.is_ok_and(|s|s.success()) {Ok(())}else{Err(Failure::Approval)},
+        exit=child.wait()=> {
+            if !exit.is_ok_and(|s| s.success()) {
+                return Err(Failure::Approval);
+            }
+            return confirm_claude_sign_in(client, cancel).await;
+        }
     };
     terminate(&mut child).await;
     outcome
+}
+
+// Successful browser approval can precede a readable credential store.
+// Retry only status, never the login command or a provider request.
+async fn confirm_claude_sign_in(client: &Client, cancel: &mut Cancel) -> Result<()> {
+    for delay in [0, 350, 1000] {
+        let check = async {
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+            super::claude::auth_status(client).await
+        };
+        let result = tokio::select! {
+            biased;
+            _ = cancelled(cancel) => return Err(Failure::Cancelled),
+            result = check => result,
+        };
+        match result {
+            Ok(_) => return Ok(()),
+            Err(Failure::Login) => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(Failure::ClaudeNotSaved)
 }
 
 impl Client {

@@ -12,7 +12,7 @@ MacBook 덮개를 닫으면 macOS가 앱을 계속 멈추는 환경에서 선택
 2. 아래와 같이 빌드하고 새 전용 폴더를 만드세요. 해당 버전의 소스를 이미 받았다면 처음 두 줄은 생략하세요.
 
 ```sh
-git clone --branch v1.1.0 --depth 1 https://github.com/hobbychive/Watcher.git
+git clone --branch v1.1.1 --depth 1 https://github.com/hobbychive/Watcher.git
 cd Watcher
 cargo build --release --locked --no-default-features --manifest-path src-tauri/Cargo.toml
 bin="$PWD/src-tauri/target/release/watcher"

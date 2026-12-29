@@ -75,7 +75,8 @@ function fixture(): Dashboard {
       { id: 2, at: at - 2818, service: 'claude', kind: 'connected', detail: 'CLI 연결 및 한도 확인' },
       { id: 1, at: at - 2920, service: null, kind: 'settings', detail: '전체 감시 재시작' },
     ],
-    version: '1.1.0',
+    version: '1.1.1',
+    platform: 'macos',
     autoStart: false,
     wake: { mac: true, authorized: false, scheduledAt: null, holding: false, failed: false },
     fault: null,
@@ -132,6 +133,15 @@ async function open(page: Page, initial = fixture()) {
               if (state.providers.claude.connection !== 'setup') throw new Error('bad setup')
               document.body.dataset.folder = 'shown'
               return
+            case 'open_claude_setup':
+              if (
+                state.providers.claude.connection !== 'setup' ||
+                args.revision !== state.revision ||
+                args.executable !== '/example/bin/claude'
+              )
+                throw new Error('stale setup request')
+              document.body.dataset.setup = 'opened'
+              return
             case 'connection_help':
               if (!args.page || !/^(claude|codex)(Terms|Usage)$/.test(args.page))
                 throw new Error('invalid link')
@@ -149,6 +159,7 @@ async function open(page: Page, initial = fixture()) {
               }
             }
             case 'connect_service': {
+              document.body.dataset.connection = args.service
               const p = state.providers[args.service]
               if (
                 state.connection ||
@@ -216,6 +227,21 @@ async function open(page: Page, initial = fixture()) {
               state.providers.claude.error = null
               break
             case 'refresh':
+              if (args.service === 'claude') {
+                document.body.dataset.checked = 'claude'
+                const claude = state.providers.claude
+                if (claude.claudeIssue === 'SIGNED_OUT') {
+                  claude.connection = 'setup'
+                  claude.claudeIssue = 'SETUP'
+                  claude.error = 'Claude Code에서 초기 설정을 완료한 뒤 다시 확인하세요.'
+                } else if (document.body.dataset.setup === 'opened') {
+                  claude.connection = 'trust'
+                  claude.claudeIssue = 'TRUST'
+                  claude.needsTrust = true
+                  claude.error = '사용량을 읽으려면 Claude Code에 Watcher 전용 폴더를 연결하세요.'
+                }
+                break
+              }
               state.providers.codex.lastAttempt = Math.floor(Date.now() / 1000)
               break
             case 'set_auto_start':
@@ -803,11 +829,89 @@ test('a first-run setup screen is handed back to Claude Code', async ({ page }) 
   const state = fixture()
   state.providers.claude.sample = null
   state.providers.claude.connection = 'setup'
+  state.providers.claude.claudeIssue = 'SETUP'
   state.providers.claude.error = 'Claude Code에서 초기 설정을 완료한 뒤 다시 확인하세요.'
   await open(page, state)
+  const body = page.locator('body')
+  await expect(body).not.toHaveAttribute('data-setup')
+  await expect(page.getByText('CC-SETUP')).toBeVisible()
+  await expect(page.getByText(/로그인을 확인했습니다/)).toBeVisible()
+  await capture(page, 'claude-first-run')
+  await page.getByRole('button', { name: '초기 설정 열기' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('/example/bin/claude')
+  await expect(dialog).toContainText(state.workspace)
+  await expect(body).not.toHaveAttribute('data-setup')
   await page.getByRole('button', { name: '도구 폴더 보기' }).click()
   await expect(page.locator('body')).toHaveAttribute('data-folder', 'shown')
+  await capture(page, 'claude-first-run-terminal')
+  await dialog.getByRole('button', { name: '취소' }).click()
+  await expect(body).not.toHaveAttribute('data-setup')
+  await page.getByRole('button', { name: '초기 설정 열기' }).click()
+  await dialog.getByRole('button', { name: '터미널에서 열기' }).click()
+  await expect(body).toHaveAttribute('data-setup', 'opened')
+  await expect(dialog).toContainText('메시지는 보내지 않아도 됩니다')
+  await dialog.getByRole('button', { name: '다시 확인' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(body).toHaveAttribute('data-checked', 'claude')
+  await expect(body).not.toHaveAttribute('data-connection')
+  await expect(page.getByText('CC-TRUST')).toBeVisible()
+  await expect(page.getByRole('button', { name: '폴더 연결', exact: true })).toBeVisible()
+})
+
+test('a terminal sign-in can be checked without a second login, with a redacted diagnostic', async ({
+  page,
+}) => {
+  const state = fixture()
+  state.settings.language = 'en'
+  state.settings.services.claude.message = 'private sample'
+  state.providers.claude.sample = null
+  state.providers.claude.connection = 'login'
+  state.providers.claude.claudeIssue = 'SIGNED_OUT'
+  state.providers.claude.error = '구독 로그인 상태를 확인하세요. API 키는 사용하지 않습니다.'
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: (line: string) => {
+          document.body.dataset.copied = line
+        },
+      },
+    })
+  })
+  await open(page, state)
+  await page.setViewportSize({ width: 830, height: 610 })
+  await expectEnglish(page)
+  await capture(page, 'claude-signed-out')
+  await page.getByRole('button', { name: 'I already signed in' }).click()
+  const body = page.locator('body')
+  await expect(body).not.toHaveAttribute('data-connection')
+  await expect(body).not.toHaveAttribute('data-setup')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Copy Claude diagnostic' }).click()
+  await expect(body).toHaveAttribute(
+    'data-copied',
+    `Watcher ${state.version} · macOS · Claude Code · CC-SETUP`,
+  )
+  await page.getByRole('button', { name: 'Open setup' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Open in terminal')
+  await expectEnglish(page)
+  await capture(page, 'claude-setup-en')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Codex' }).getByRole('meter')).toHaveCount(1)
+})
+
+test('the diagnostics fallback is selectable without clipboard access', async ({ page }) => {
+  const state = fixture()
+  state.providers.claude.sample = null
+  state.providers.claude.connection = 'unsupported'
+  state.providers.claude.claudeIssue = 'PROFILE'
+  state.providers.claude.error = '로그인 후 확인 필요'
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await open(page, state)
+  await page.getByRole('button', { name: 'Claude 진단 정보 복사' }).click()
+  const input = page.getByRole('textbox', { name: 'Claude 연결 진단 정보' })
+  await expect(input).toHaveValue(`Watcher ${state.version} · macOS · Claude Code · CC-PROFILE`)
+  await expect(input).toHaveAttribute('readonly')
 })
 
 test('unavailable subscription limits point to provider help and leave sending paused', async ({

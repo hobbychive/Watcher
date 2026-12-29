@@ -1,9 +1,11 @@
+import { useEffect, useState } from 'react'
 import { useLocale } from './i18n'
 import {
   ArrowRight,
   ArrowUpRight,
   ChevronRight,
   Clock3,
+  Copy,
   Link2,
   LoaderCircle,
   Pause,
@@ -39,9 +41,52 @@ type HomeProps = {
   setUsageView: (s: Service, view: UsageView) => void
   refresh: (s?: Service) => void
   connect: () => void
-  revealClaude: () => void
   checkUsage: (s: Service) => void
   beginConnection: (s: Service) => void
+}
+
+function IssueCode({ data, issue }: { data: Dashboard; issue: string }) {
+  const { t } = useLocale()
+  const [result, setResult] = useState<'copied' | 'manual'>()
+  const platform =
+    data.platform === 'macos' ? 'macOS' : data.platform === 'windows' ? 'Windows' : 'Desktop'
+  const report = `Watcher ${data.version} · ${platform} · Claude Code · CC-${issue}`
+  useEffect(() => {
+    if (result !== 'copied') return
+    const timer = window.setTimeout(() => setResult(undefined), 2400)
+    return () => window.clearTimeout(timer)
+  }, [result])
+  if (result === 'manual')
+    return (
+      <input
+        className="diagnosis-input"
+        autoFocus
+        readOnly
+        aria-label={t('diagnostic')}
+        value={report}
+        onFocus={e => e.currentTarget.select()}
+        onBlur={() => setResult(undefined)}
+      />
+    )
+  return (
+    <button
+      type="button"
+      className="issue-code"
+      aria-label={t('copyDiagnostic')}
+      title={t('diagnosticHint', { report })}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(report)
+          setResult('copied')
+        } catch {
+          setResult('manual')
+        }
+      }}
+    >
+      <Copy size={12} />
+      <span role="status">{result === 'copied' ? t('diagnosticCopied') : 'CC-' + issue}</span>
+    </button>
+  )
 }
 
 type DisplayQuota = Quota & { percent: number; view: UsageView }
@@ -145,9 +190,10 @@ function ServiceCard(props: HomeProps & { service: Service }) {
   const needsLogin = status.connection === 'login'
   const initialSetup = awaitingConnection(data, service)
   const setup = status.connection === 'setup' && service === 'claude'
-  const unsupported = status.connection === 'unsupported'
+  const issue = status.claudeIssue
+  const unsupported = status.connection === 'unsupported' && (!issue || issue === 'USAGE_FORMAT')
   const secondaryAction = setup
-    ? props.revealClaude
+    ? () => props.beginConnection(service)
     : unsupported
       ? () => props.checkUsage(service)
       : () => go('settings')
@@ -181,15 +227,19 @@ function ServiceCard(props: HomeProps & { service: Service }) {
         </div>
         <div className="provider-title min-w-0 grow">
           <h2>{initialSetup && rule.monitor ? titleAccount : title}</h2>
-          <p className="truncate" title={plan}>
-            {sample
-              ? plan + ' · v' + sample.version
-              : rule.monitor
-                ? initialSetup
-                  ? t(service === 'claude' ? 'viaClaude' : 'viaCodex')
-                  : t('cli')
-                : t('monitorOff')}
-          </p>
+          {service === 'claude' && rule.monitor && error && issue && issue !== 'MISSING' ? (
+            <IssueCode key={issue} data={data} issue={issue} />
+          ) : (
+            <p className="truncate" title={plan}>
+              {sample
+                ? (plan ? plan + ' · ' : '') + 'v' + sample.version
+                : rule.monitor
+                  ? initialSetup
+                    ? t(service === 'claude' ? 'viaClaude' : 'viaCodex')
+                    : t('cli')
+                  : t('monitorOff')}
+            </p>
+          )}
         </div>
         {rule.monitor && sample && (
           <div className="usage-view" role="group" aria-label={t('viewGroup', { service: title })}>
@@ -224,7 +274,11 @@ function ServiceCard(props: HomeProps & { service: Service }) {
           </div>
         ) : initialSetup ? (
           <div className="connection first-connect">
-            <p>{t(service === 'claude' ? 'claudeAccess' : 'codexAccess')}</p>
+            <p>
+              {service === 'claude' && needsLogin
+                ? t('claudeLoginHelp')
+                : t(service === 'claude' ? 'claudeAccess' : 'codexAccess')}
+            </p>
             <button
               className="button primary"
               disabled={busy || paused || saving}
@@ -233,21 +287,49 @@ function ServiceCard(props: HomeProps & { service: Service }) {
               <Link2 size={16} />
               {t('connectAccount', { account: titleAccount })}
             </button>
-            <button className="text-button" onClick={() => go('settings')}>
-              {t('cliSettings')}
-              <ArrowUpRight size={13} />
-            </button>
+            <div className="flex items-center gap-3">
+              {service === 'claude' && needsLogin && (
+                <button
+                  className="text-button"
+                  disabled={busy || paused || saving}
+                  onClick={() => refresh(service)}
+                >
+                  {t('cliSignedIn')}
+                </button>
+              )}
+              <button className="text-button" onClick={() => go('settings')}>
+                {t('cliSettings')}
+                <ArrowUpRight size={13} />
+              </button>
+            </div>
           </div>
         ) : error && !sample ? (
           <div className="connection">
             {needsTrust ? <ShieldCheck size={23} /> : <Unplug size={22} />}
-            <p>{setup ? t('finishClaude') : native(error)}</p>
+            <p>{setup && issue !== 'PROMPT' ? t('finishClaude') : native(error)}</p>
             <div className="flex items-center gap-2">
               {needsTrust ? (
                 <button className="button subtle" disabled={busy || paused} onClick={connect}>
                   <Link2 size={15} />
                   {t('connect')}
                 </button>
+              ) : setup ? (
+                <>
+                  <button
+                    className="button primary compact"
+                    disabled={busy || paused || saving}
+                    onClick={secondaryAction}
+                  >
+                    {t('setupOpen')}
+                  </button>
+                  <button
+                    className="text-button"
+                    disabled={busy || paused}
+                    onClick={() => refresh(service)}
+                  >
+                    {t('setupCheck')}
+                  </button>
+                </>
               ) : (
                 <>
                   <button
@@ -259,7 +341,7 @@ function ServiceCard(props: HomeProps & { service: Service }) {
                     {t('retry')}
                   </button>
                   <button className="text-button" onClick={secondaryAction}>
-                    {t(setup ? 'revealClaude' : unsupported ? 'serviceUsage' : 'cliSettings')}
+                    {t(unsupported ? 'serviceUsage' : 'cliSettings')}
                     <ArrowUpRight size={13} />
                   </button>
                 </>
@@ -286,8 +368,8 @@ function ServiceCard(props: HomeProps & { service: Service }) {
                   {t('connect')}
                 </button>
               ) : setup ? (
-                <button disabled={busy || paused} onClick={props.revealClaude}>
-                  {t('revealClaude')}
+                <button disabled={busy || paused} onClick={secondaryAction}>
+                  {t('setupOpen')}
                 </button>
               ) : unsupported ? (
                 <button onClick={() => props.checkUsage(service)}>{t('serviceUsage')}</button>

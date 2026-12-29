@@ -23,18 +23,18 @@ Watcher는 macOS 메뉴 막대와 Windows 트레이에서 실행됩니다. 두 �
 
 ## 설치와 첫 실행
 
-**[Watcher v1.1.0](https://github.com/hobbychive/Watcher/releases/tag/v1.1.0)**에서 [계정 연결](#앱에서-계정-연결하기), Claude Code 주간 한도, 서비스별 사용량·잔여량 전환을 쓸 수 있습니다. 계정 연결 안내는 실험 단계입니다. 예약 깨우기와 자동 전송은 기본적으로 꺼져 있습니다.
+**[Watcher v1.1.1](https://github.com/hobbychive/Watcher/releases/tag/v1.1.1)**에서 macOS의 기존 Claude Code 로그인을 인식하지 못하던 문제를 수정했습니다. Codex만 연결된다면 [Claude 첫 연결 안내](connections.ko.md#claude-첫-연결)를 확인하세요. 계정 연결 안내는 실험 단계입니다. 예약 깨우기와 자동 전송은 기본적으로 꺼져 있습니다.
 
 기존 사용자는 **환경설정 → 업데이트 → 업데이트 확인**을 누르세요. 확인하는 동안 앱은 계속 실행됩니다. **설치 및 재시작**을 승인해야 적용됩니다.
 
-- **macOS 12 이상**은 [범용 DMG](https://github.com/hobbychive/Watcher/releases/download/v1.1.0/Watcher_1.1.0_universal.dmg)를 받으세요. Apple Silicon과 Intel용 실행 파일이 함께 들어 있습니다.
-- **Windows 10·11**은 [x64 설치 프로그램](https://github.com/hobbychive/Watcher/releases/download/v1.1.0/Watcher_1.1.0_x64-setup.exe)을 받으세요. WebView2가 필요합니다.
+- **macOS 12 이상**은 [범용 DMG](https://github.com/hobbychive/Watcher/releases/download/v1.1.1/Watcher_1.1.1_universal.dmg)를 받으세요. Apple Silicon과 Intel용 실행 파일이 함께 들어 있습니다.
+- **Windows 10·11**은 [x64 설치 프로그램](https://github.com/hobbychive/Watcher/releases/download/v1.1.1/Watcher_1.1.1_x64-setup.exe)을 받으세요. WebView2가 필요합니다.
 
 ### Mac에서 처음 여는 방법
 
 Watcher는 로컬 서명만 적용했습니다. Apple Developer ID 서명과 공증을 받지 않아 macOS가 첫 실행을 차단할 수 있습니다.
 
-1. [hobbychive/Watcher의 공식 GitHub Releases](https://github.com/hobbychive/Watcher/releases)에서 DMG와 **같은 버전**의 `SHA256SUMS`를 받으세요. [v1.1.0 체크섬](https://github.com/hobbychive/Watcher/releases/download/v1.1.0/SHA256SUMS)처럼 파일 이름이 일치하는 줄을 찾습니다.
+1. [hobbychive/Watcher의 공식 GitHub Releases](https://github.com/hobbychive/Watcher/releases)에서 DMG와 **같은 버전**의 `SHA256SUMS`를 받으세요. [v1.1.1 체크섬](https://github.com/hobbychive/Watcher/releases/download/v1.1.1/SHA256SUMS)처럼 파일 이름이 일치하는 줄을 찾습니다.
 2. Mac의 **단축어** 앱에서 **파일 선택 → 해시 생성(SHA256 선택) → 결과 보기** 순으로 단축어를 만드세요. 실행해 내려받은 DMG를 선택한 뒤 결과 64자리가 체크섬과 모두 일치하는지 확인하세요. 터미널이 익숙하다면 `shasum -a 256`을 입력하고 한 칸 띄운 뒤 DMG를 끌어 놓고 Return을 눌러도 됩니다. 출처가 불분명하거나 값이 다르면 열지 마세요.
 3. 확인한 DMG를 열어 **Watcher.app**을 **응용 프로그램** 폴더에 끌어다 놓고 디스크 이미지를 추출하세요. 응용 프로그램에서 Watcher를 한 번 실행해 보세요. **로그인 시 자동 시작**도 복사한 뒤에 켜세요.
 4. 개발자를 확인할 수 없거나 Apple에서 악성 소프트웨어 유무를 확인할 수 없다는 경고가 뜨면 창을 닫으세요. 이 사본을 신뢰할 때만 **시스템 설정 → 개인정보 보호 및 보안 → 보안**에서 Watcher 옆의 **그래도 열기**를 누르세요. 인증 요청에 응한 뒤 앱 이름을 다시 확인하고 **열기**로 최종 확인합니다. 이 버튼은 실행이 차단된 뒤 나타납니다. 관리 기기에서는 예외 허용이 제한될 수 있습니다.
@@ -49,14 +49,14 @@ Claude나 ChatGPT를 웹으로만 사용해 왔다면 다음 순서로 연결할
 
 1. 대시보드에서 **Claude 연결** 또는 **ChatGPT 연결**을 누르세요. 기존 도구를 찾으면 경로를 표시합니다. 도구가 없으면 이름·버전·크기와 이용 조건을 확인한 뒤 **설치하고 연결**을 누르세요. 공식 npm 패키지의 무결성을 검사해 Watcher 전용 폴더에 설치합니다. Node.js를 따로 설치하거나 시스템 경로를 바꿀 필요가 없습니다.
 2. 승인이 필요하면 기본 브라우저에서 Claude Code 또는 Codex에 직접 로그인하고 5분 안에 돌아오세요. Watcher에 비밀번호, 쿠키, 인증 코드를 입력하지 않습니다. 중간에 취소해도 설치가 끝난 도구는 기기에 남습니다.
-3. Claude Code가 **폴더 연결**을 요청하면 Watcher 전용 빈 폴더인지 확인하고 신뢰 여부를 선택하세요. 추가 초기 설정이 필요하면 **도구 폴더 보기**를 눌러 공식 도구를 열고 안내를 마친 뒤 다시 시도하세요. 약관 동의나 조직의 로그인 절차는 직접 진행해야 합니다.
+3. Claude Code에 초기 설정이 남아 있으면 **초기 설정 열기**를 누르세요. 도구와 폴더 경로를 확인하고 **터미널에서 열기**를 선택한 뒤 안내를 따라 주세요. 메시지 입력창이 보이면 아무것도 보내지 않고 해당 터미널 창을 닫은 다음 **다시 확인**을 누르세요. **폴더 연결**을 요청하면 Watcher 전용 빈 폴더인지 확인한 뒤 신뢰 여부를 선택하세요.
 4. 서비스의 사용량 화면과 대시보드의 한도·초기화 시각을 비교하세요. 조회가 지원되지 않으면 **사용량 확인 방법**에서 제공사 안내를 확인하세요. **자동 전송은 기본 꺼짐**입니다. 최신 한도와 구독 사용 가능 여부가 확인된 뒤에만 [원하는 메시지를 설정](#자동-전송)하세요.
 
 이미 로그인한 CLI와 기존 설정을 유지합니다. **환경설정 → 계정 연결**에서 실행 파일 경로를 직접 지정할 수도 있습니다. API 키로 연결된 도구의 인증을 덮어쓰지 않으며 그 상태로는 구독 한도를 조회할 수 없습니다. [연결별 검증 결과와 실기기 확인 방법](connections.ko.md)도 참고하세요.
 
 ### 이미 CLI를 사용하는 경우
 
-1. Claude Code나 Codex에 구독 계정으로 로그인한 상태라면 기존 도구와 계정을 그대로 사용할 수 있습니다.
+1. 기존에 로그인한 Claude Code와 Codex 계정을 그대로 사용할 수 있습니다. Claude에 로그인 안내가 계속 보이면 **CLI에서 이미 로그인했어요**를 눌러 Claude만 다시 확인하세요. 도움이 필요하면 Claude 카드의 **CC-…** 코드를 눌러 복사해 주세요. 로그나 계정 정보는 필요 없습니다.
 2. 앱을 열면 기본 5분 간격으로 조회를 시작합니다. 사용하지 않는 서비스는 카드 오른쪽 위의 스위치로 끌 수 있습니다.
 3. Claude Code에 **폴더 연결**이 표시될 경우 Watcher 전용 빈 폴더의 경로를 확인한 뒤 신뢰 여부를 선택하세요.
 4. **환경설정 → 언어**에서 한국어 또는 English를 선택하고 변경사항을 저장합니다. 로그인 시 자동 시작과 시스템 알림도 선택할 수 있습니다.

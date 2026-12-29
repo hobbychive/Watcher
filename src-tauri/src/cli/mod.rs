@@ -4,6 +4,8 @@ mod claude;
 mod codex;
 #[cfg(feature = "desktop")]
 pub(crate) mod login;
+#[cfg(feature = "desktop")]
+mod setup;
 
 use crate::model::{Reading, Service};
 use std::{
@@ -70,6 +72,17 @@ pub enum Failure {
     Interrupted,
     #[error("구독 로그인 상태를 확인하세요. API 키는 사용하지 않습니다.")]
     Login,
+    #[error(
+        "Claude Code의 로그인 상태를 읽지 못했습니다. Mac은 잠금을 해제한 뒤 다시 확인하세요."
+    )]
+    ClaudeAuth,
+    #[cfg(feature = "desktop")]
+    #[error("승인 후에도 Claude Code에서 구독 로그인이 확인되지 않습니다. 같은 기기와 사용자 계정에서 로그인했는지 확인하세요.")]
+    ClaudeNotSaved,
+    #[error("Claude Code 로그인은 확인했지만 계정을 구분할 정보가 없습니다. 계정 정보를 확인한 뒤 다시 시도하세요.")]
+    ClaudeProfile,
+    #[error("Claude Code에서 로그인을 다시 요청했습니다. 기존 세션을 확인하세요.")]
+    ClaudeExpired,
     #[error("한도 조회에 실패했습니다. 네트워크와 CLI 로그인을 확인하세요.")]
     Unavailable,
     #[error("이 계정에 표시할 수 있는 사용량 한도가 없습니다.")]
@@ -80,6 +93,12 @@ pub enum Failure {
     Cached,
     #[error("Claude Code에서 초기 설정을 완료한 뒤 다시 확인하세요.")]
     Interactive,
+    #[error("Claude Code 로그인은 확인했지만 시작 화면을 읽지 못했습니다. 초기 설정과 CLI 버전을 확인하세요.")]
+    ClaudeScreen,
+    #[error("Claude Code의 내장 /usage 명령을 확인하지 못해 입력을 중단했습니다. CLI 버전을 확인하세요.")]
+    ClaudeMenu,
+    #[error("Watcher 전용 폴더의 경로나 내용을 확인할 수 없어 신뢰 승인을 중단했습니다.")]
+    ClaudeWorkspace,
     #[error("사용량을 읽으려면 Claude Code에 Watcher 전용 폴더를 연결하세요.")]
     TrustRequired,
     #[error("전송 직전 계정이나 한도 상태가 바뀌어 전송을 취소했습니다.")]
@@ -90,7 +109,6 @@ pub enum Failure {
     Unconfirmed,
     #[error("안전한 임시 폴더를 준비하지 못해 메시지를 전송하지 않았습니다.")]
     Isolation,
-    #[cfg(feature = "desktop")]
     #[error("기존 도구가 다른 인증 방식을 사용합니다. 기존 로그인을 유지했습니다. 구독 계정으로 연결한 도구를 선택하세요.")]
     OtherLogin,
     #[cfg(feature = "desktop")]
@@ -296,6 +314,12 @@ impl Client {
             .kill_on_drop(true);
         for key in HIDDEN_ENV {
             cmd.env_remove(key);
+        }
+        #[cfg(target_os = "macos")]
+        if self.service == Service::Claude {
+            if let Some(name) = claude::missing_user() {
+                cmd.env("USER", name);
+            }
         }
         cmd.env("CLAUDE_CODE_SKIP_PROMPT_HISTORY", "1");
         if let Some(dir) = &self.run_root {
