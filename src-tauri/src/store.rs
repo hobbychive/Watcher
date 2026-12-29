@@ -270,7 +270,7 @@ impl Store {
     ) -> Result<(), String> {
         let tx = storage(self.db.transaction())?;
         for reset in &delivery.resets {
-            storage(tx.execute("UPDATE deliveries SET state=? WHERE service=? AND account=? AND period=? AND deadline=?",
+            storage(tx.execute("UPDATE deliveries SET state=? WHERE service=? AND account=? AND period=? AND deadline=? AND state='started'",
                 params![if err.is_none(){"sent"}else{"unknown"},delivery.service.id(),delivery.account,reset.period.seconds(),reset.at]))?;
         }
         if record || err.is_some() {

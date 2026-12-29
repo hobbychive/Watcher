@@ -242,6 +242,25 @@ pub struct Reading {
     pub account: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionIssue {
+    Missing,
+    Login,
+    Unsupported,
+    Setup,
+    Trust,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TimerObservation {
+    Checking,
+    Observed,
+    AlreadyRunning,
+    Unconfirmed,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Status {
@@ -252,6 +271,9 @@ pub struct Status {
     pub failures: u8,
     pub pending: bool,
     pub needs_trust: bool,
+    pub connection: Option<ConnectionIssue>,
+    #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
+    pub timer_observation: Option<TimerObservation>,
     pub busy: bool,
 }
 

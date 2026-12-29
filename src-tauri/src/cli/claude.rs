@@ -14,12 +14,23 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) fn subscription(auth: &Value) -> bool {
+    auth["loggedIn"] == true
+        && auth["authMethod"] == "claude.ai"
+        && auth["apiKeySource"]
+            .as_str()
+            .is_none_or(|v| matches!(v, "" | "none"))
+        && auth["apiProvider"]
+            .as_str()
+            .is_none_or(|v| v == "firstParty")
+}
+
 async fn identity(client: &Client) -> Result<(String, String)> {
     let out = client
         .output(&["auth", "status", "--json"], None, 10)
         .await?;
-    let auth: Value = serde_json::from_slice(&out).map_err(|_| Failure::Login)?;
-    if auth["loggedIn"] != true || auth["authMethod"] != "claude.ai" {
+    let auth: Value = serde_json::from_slice(&out).map_err(|_| Failure::Format)?;
+    if !subscription(&auth) {
         return Err(Failure::Login);
     }
     let email = auth["email"]
@@ -32,8 +43,13 @@ async fn identity(client: &Client) -> Result<(String, String)> {
         .unwrap_or("");
     let plan = auth["subscriptionType"]
         .as_str()
-        .filter(|s| !s.is_empty() && s.len() < 40)
-        .ok_or(Failure::Login)?;
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() < 40
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_ ".contains(&b))
+        })
+        .ok_or(Failure::NoLimits)?;
     Ok((account_key(Service::Claude, &[email, org]), plan.to_owned()))
 }
 
@@ -44,13 +60,7 @@ pub async fn read(client: &Client, version: String, consent: bool) -> Result<Rea
         .await
         .map_err(|_| Failure::Unavailable)??;
     // A Team weekly cap may still block the 5h window. Missing values must not be interpreted as free capacity.
-    let available = if windows.iter().any(|w| w.used >= 100) {
-        Some(false)
-    } else if windows.len() == 2 {
-        Some(true)
-    } else {
-        None
-    };
+    let available = (windows.len() == 2).then(|| windows.iter().all(|w| w.used < 100));
     Ok(Reading {
         account,
         sample: Sample {
@@ -67,9 +77,12 @@ pub async fn send(
     client: &Client,
     account: &str,
     text: &str,
-    permitted: impl Fn() -> bool,
+    permitted: impl FnOnce() -> bool,
 ) -> Result<()> {
-    if identity(client).await?.0 != account || !permitted() {
+    if identity(client).await?.0 != account {
+        return Err(Failure::AccountChanged);
+    }
+    if !permitted() {
         return Err(Failure::Changed);
     }
     let output = client
@@ -225,14 +238,15 @@ fn read_frames(
             }
             continue;
         }
-        if [
-            "select login method",
-            "welcome to claude code!",
-            "please run /login",
-        ]
-        .iter()
-        .any(|s| screen.contains(s))
+        if login_required(&screen) {
+            return Err(Failure::Login);
+        }
+        if screen.contains("unable to connect to anthropic")
+            || screen.contains("failed to connect to api.anthropic")
         {
+            return Err(Failure::Unavailable);
+        }
+        if screen.contains("choose the text style") || screen.contains("welcome to claude code!") {
             return Err(Failure::Interactive);
         }
         if typed.is_none() {
@@ -323,6 +337,19 @@ fn trust_target(screen: &str, dir: &std::path::Path) -> Result<bool> {
     }))
 }
 
+fn login_required(s: &str) -> bool {
+    [
+        "select login method",
+        "please run /login",
+        "not logged in",
+        "please sign in again",
+        "oauth token has expired",
+        "authentication token expired",
+    ]
+    .iter()
+    .any(|message| s.contains(message))
+}
+
 fn stale(s: &str) -> bool {
     [
         "refreshing usage",
@@ -355,6 +382,9 @@ static CLOCK: LazyLock<Regex> = LazyLock::new(|| {
 
 fn parse_screen(screen: &str, at: i64) -> Result<Vec<Window>> {
     let lower = screen.to_lowercase();
+    if login_required(&lower) {
+        return Err(Failure::Login);
+    }
     if stale(&lower) {
         return Err(Failure::Cached);
     }
@@ -418,7 +448,9 @@ fn parse_screen(screen: &str, at: i64) -> Result<Vec<Window>> {
             resets_at,
         });
     }
-    if !windows.iter().any(|w| w.period == Period::FiveHour) {
+    // Some subscriptions have no five-hour allowance. A weekly-only
+    // reading is display-only, even if it came from a partially drawn UI.
+    if windows.is_empty() {
         return Err(Failure::NoLimits);
     }
     Ok(windows)
@@ -545,6 +577,31 @@ mod tests {
                 .used,
             0
         );
+    }
+
+    #[test]
+    fn weekly_only_is_visible_without_claiming_a_five_hour_timer() {
+        let at = ts("2026-12-29T12:00:00Z");
+        let screen = "Current week (all models)\n13% used\nResets Dec 31 at 1pm (UTC)";
+        let parsed = parse_screen(screen, at).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].period, Period::Weekly);
+        assert_eq!(parsed[0].used, 13);
+        for text in [
+            "Please run /login",
+            "OAuth token has expired",
+            "Not logged in",
+        ] {
+            assert!(matches!(
+                parse_screen(&format!("{screen}\n{text}"), at),
+                Err(Failure::Login)
+            ));
+        }
+        assert!(parse_screen(
+            "Current week (Sonnet only)\n14% used\nResets Dec 31 at 1pm (UTC)",
+            at
+        )
+        .is_err());
     }
 
     #[test]

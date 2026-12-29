@@ -192,18 +192,21 @@ async fn preflight_cancels_before_dispatch_when_account_or_rule_changes() {
         let f = fixture(service, &script);
         let area = PrivateRun::create(f.dir.path()).unwrap();
         for (id, enabled) in [("other".to_string(), true), (owner(service), false)] {
-            assert!(matches!(
-                f.client
-                    .send(
-                        &id,
-                        &[Period::FiveHour, Period::Weekly],
-                        "SECRET",
-                        &area,
-                        || enabled
-                    )
-                    .await,
-                Err(Failure::Changed)
-            ));
+            let result = f
+                .client
+                .send(
+                    &id,
+                    &[Period::FiveHour, Period::Weekly],
+                    "SECRET",
+                    &area,
+                    || enabled,
+                )
+                .await;
+            if enabled {
+                assert!(matches!(result, Err(Failure::AccountChanged)));
+            } else {
+                assert!(matches!(result, Err(Failure::Changed)));
+            }
         }
         assert!(!area.root().join("work/input").exists());
         area.cleanup().unwrap();
@@ -360,5 +363,114 @@ async fn resumed_host_confirms_fresh_limits_and_only_sends_once_across_restarts(
             "attempt\n"
         );
         assert_eq!(fs::read_dir(root.join("deliveries")).unwrap().count(), 0);
+    }
+}
+
+#[cfg(feature = "desktop")]
+mod connection;
+
+#[tokio::test]
+async fn resume_handles_network_and_auth_before_stdin_but_never_replays_an_uncertain_turn() {
+    use crate::{delivery::run_check, engine::Engine, model::*};
+    use std::sync::Mutex;
+    for mode in ["network", "expired", "uncertain"] {
+        let err = if mode == "expired" { 401 } else { 503 };
+        let mut script = CODEX.replace(
+            "exec)\n",
+            "exec)\n    echo attempt >> \"$(dirname \"$0\")/outgoing\"\n",
+        );
+        if mode == "uncertain" {
+            script = script.replace("turn.completed", "turn.failed");
+        } else {
+            // Simulate failure on the *second* read, after the reset was observed.
+            script=script.replace("    echo '{\"id\":3,\"result\":",&format!(r#"    if test -n "$(printenv CODEX_SQLITE_HOME || true)" && test ! -e "$(dirname "$0")/once"; then
+        touch "$(dirname "$0")/once"
+        echo '{{"id":3,"error":{{"code":{err},"message":"SECRET auth failure"}}}}'
+        exit 0
+    fi
+    echo '{{"id":3,"result":"#));
+        }
+        let f = fixture(Service::Codex, &script);
+        let root = f.dir.path();
+        let db = root.join("recover.sqlite3");
+        let svc = Service::Codex;
+        let at = now();
+        {
+            let mut e = Engine::open(&db).unwrap();
+            let mut cfg = e.data.settings.clone();
+            cfg.services.codex = Rule {
+                auto_send: true,
+                forget_after_send: true,
+                message: "Private".into(),
+                record_success: true,
+                executable: root.join("codex").to_string_lossy().into_owned(),
+                ..Default::default()
+            };
+            e.save(cfg, 0).unwrap();
+            let c = e.begin(svc, true, false, at - 120).unwrap();
+            e.complete(
+                &c,
+                Ok(Reading {
+                    account: owner(svc),
+                    sample: Sample {
+                        checked_at: at - 120,
+                        version: "0.180.0".into(),
+                        plan: "plus".into(),
+                        windows: vec![Window {
+                            period: Period::FiveHour,
+                            used: 77,
+                            resets_at: Some(at - 3),
+                        }],
+                        available: Some(true),
+                    },
+                }),
+            )
+            .unwrap();
+        }
+        for attempt in 0..3 {
+            let engine = Mutex::new(Engine::open(&db).unwrap());
+            let c = engine
+                .lock()
+                .unwrap()
+                .begin(svc, true, false, now())
+                .unwrap();
+            run_check(&engine, root, &f.client.cwd, c).await.unwrap();
+            let e = engine.lock().unwrap();
+            let s = e.status(svc);
+            let entries = e.history().unwrap();
+            let rule = &e.data.settings.services.codex;
+            let before = attempt == 0 && mode != "uncertain";
+            assert_eq!(s.pending, before);
+            assert_eq!(rule.auto_send, before);
+            if before {
+                assert!(!root.join("outgoing").exists());
+                assert_eq!(
+                    s.connection,
+                    if mode == "expired" {
+                        Some(ConnectionIssue::Login)
+                    } else {
+                        None
+                    }
+                );
+                assert_eq!(rule.message, "Private");
+            } else {
+                assert_eq!(
+                    fs::read_to_string(root.join("outgoing")).unwrap(),
+                    "attempt\n"
+                );
+                assert_eq!(
+                    rule.message,
+                    if mode == "uncertain" { "Private" } else { "" }
+                );
+            }
+            assert_eq!(
+                entries.iter().filter(|a| a.kind == "sent").count(),
+                usize::from(!before && mode != "uncertain")
+            );
+            assert!(entries
+                .iter()
+                .all(|a| !a.detail.contains("SECRET") && !a.detail.contains("Private")));
+            assert_eq!(fs::read_dir(root.join("deliveries")).unwrap().count(), 0);
+        }
     }
 }

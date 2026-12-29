@@ -2,7 +2,7 @@ import { useLocale } from './i18n'
 import { useState } from 'react'
 import { Check, LockKeyhole, Send, ShieldCheck } from 'lucide-react'
 import { Alert, Header, ProviderIcon, Row, Save, Toggle, type DialogState } from './components'
-import { names, services, type Dashboard, type Rule, type Service, type Settings } from './types'
+import { names, now, services, type Dashboard, type Rule, type Service, type Settings } from './types'
 
 export type FormProps = {
   data: Dashboard
@@ -14,6 +14,7 @@ export type FormProps = {
   saving: boolean
   ask: (dialog: DialogState) => void
   invoke: (cmd: string, args: Record<string, unknown>, success?: string) => Promise<boolean>
+  beginConnection: (s: Service) => void
 }
 
 function invalid(rule: Rule) {
@@ -24,13 +25,39 @@ function invalid(rule: Rule) {
       (!rule.fiveHour && !rule.weekly))
   )
 }
-export function Rules({ data, settings, start, change, dirty, save, saving, ask }: FormProps) {
+export function Rules({ data, settings, start, change, dirty, save, saving, ask, invoke }: FormProps) {
   const { t } = useLocale()
   const [service, setService] = useState<Service>(start)
   const rule = settings.services[service]
   const patch = (value: Partial<Rule>) =>
     change({ ...settings, services: { ...settings.services, [service]: { ...rule, ...value } } })
   const quotas = data.providers[service].sample?.windows
+  const status = data.providers[service]
+  const age = now() - (status.sample?.checkedAt ?? 0)
+  const verified =
+    rule.monitor &&
+    age >= 0 &&
+    age <= Math.max(data.settings.interval, 300) + 60 &&
+    !status.error &&
+    !status.connection &&
+    status.sample?.available != null &&
+    !!quotas?.length &&
+    (service === 'codex' || quotas.length === 2)
+  const hasFive = !!quotas?.some(w => w.period === 'fiveHour')
+  const hasWeek = service === 'codex' && !!quotas?.some(w => w.period === 'weekly')
+  const unavailable = !verified && !data.settings.services[service].autoSend
+  const selectObserved = (autoSend: boolean) => {
+    if (!autoSend || !verified) {
+      patch({ autoSend })
+      return
+    }
+    const any = (rule.fiveHour && hasFive) || (rule.weekly && hasWeek)
+    patch({
+      autoSend,
+      fiveHour: hasFive && (rule.fiveHour || !any),
+      weekly: hasWeek && (rule.weekly || !any),
+    })
+  }
   const issue = services.find(s => invalid(settings.services[s]))
   const disabled = Boolean(issue) || !dirty || saving
   function review() {
@@ -82,22 +109,44 @@ export function Rules({ data, settings, start, change, dirty, save, saving, ask 
           <Toggle
             name={t('serviceAuto', { service: names[service] })}
             checked={rule.autoSend}
-            onChange={autoSend => patch({ autoSend })}
+            disabled={!rule.autoSend && unavailable}
+            onChange={selectObserved}
           />
         </Row>
+        {unavailable && (
+          <Alert>
+            {t('newRuleBlocked')}{' '}
+            <button
+              className="text-button"
+              onClick={() => void invoke('connection_help', { page: service + 'Usage' })}
+            >
+              {t('serviceUsage')}
+            </button>
+          </Alert>
+        )}
         {rule.autoSend && (!rule.monitor || settings.paused) && <Alert>{t('notWatching')}</Alert>}
         <fieldset className="period-picker">
           <legend>{t('targets')}</legend>
           <div className="flex gap-2 flex-wrap">
             {(['fiveHour', 'weekly'] as const)
-              .filter(p => p === 'fiveHour' || service === 'codex')
+              .filter(
+                p =>
+                  (p === 'fiveHour' || service === 'codex') &&
+                  (quotas ? quotas.some(w => w.period === p) : false),
+              )
               .map(p => (
                 <button
                   key={p}
                   className={'choice ' + (rule[p] ? 'selected' : '')}
                   aria-pressed={rule[p]}
-                  disabled={service === 'claude'}
-                  onClick={() => patch({ [p]: !rule[p] })}
+                  disabled={!verified || service === 'claude'}
+                  onClick={() =>
+                    patch({
+                      fiveHour: hasFive && rule.fiveHour,
+                      weekly: hasWeek && rule.weekly,
+                      [p]: !rule[p],
+                    })
+                  }
                 >
                   <span>{rule[p] && <Check size={12} strokeWidth={3} />}</span>
                   {t('limit', { period: t(p) })}
@@ -105,11 +154,18 @@ export function Rules({ data, settings, start, change, dirty, save, saving, ask 
               ))}
           </div>
           <p className="hint">
-            {service === 'codex'
-              ? quotas && !quotas.some(w => w.period === 'fiveHour')
-                ? t('onlyWeekly')
-                : t('bothLimits')
-              : t('claudeGate')}
+            {!quotas?.length
+              ? t('reportedOnly')
+              : service === 'codex'
+                ? quotas && !quotas.some(w => w.period === 'fiveHour')
+                  ? t('onlyWeekly')
+                  : hasFive && !hasWeek
+                    ? t('onlyFive')
+                    : t('bothLimits')
+                : quotas && !hasFive
+                  ? t('claudeWeeklyOnly')
+                  : t('claudeGate')}
+            {service === 'codex' && <> {t('sharedPlan')}</>}
           </p>
         </fieldset>
         <div className="message-area">

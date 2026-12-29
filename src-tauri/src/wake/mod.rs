@@ -74,6 +74,9 @@ pub fn plan(e: &Engine, at: i64) -> Plan {
     for service in Service::ALL {
         let t = e.data.trackers.get(service);
         let rule = s.services.get(service);
+        // If a timer was absent immediately before a successful delivery,
+        // allow the short follow-up read without scheduling another wake.
+        p.brief |= rule.monitor && e.checking_timer(service, at);
         if let Some(reset) = t.wake_deadline(rule, at) {
             // The scheduler checks again just after the provider's deadline.
             // Waking much earlier risks an unattended laptop falling asleep again.

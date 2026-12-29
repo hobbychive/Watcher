@@ -65,7 +65,12 @@ fn check(e: &mut Engine) -> Check {
 }
 fn tick(e: &mut Engine, r: Reading) -> Outcome {
     let c = check(e);
-    let out = e.complete(&c, Ok(r)).unwrap();
+    let mut out = e.complete(&c, Ok(r)).unwrap();
+    if let Some(d) = &out.delivery {
+        if !e.claim(&c, d).unwrap() {
+            out.delivery = None;
+        }
+    }
     e.release(c.service, None);
     out
 }
@@ -441,6 +446,7 @@ fn forget_is_opt_in_and_never_destroys_a_revised_template() {
             .unwrap()
             .delivery
             .unwrap();
+        assert!(e.claim(&check, &job).unwrap());
         let area = e.prepare(base.path()).unwrap();
         let root = area.root();
         if changed {
@@ -449,7 +455,7 @@ fn forget_is_opt_in_and_never_destroys_a_revised_template() {
             e.save(cfg, e.revision).unwrap();
         }
         let outcome = if success {
-            Ok(())
+            Ok(crate::cli::SendReceipt::default())
         } else {
             Err(Failure::Unconfirmed)
         };
@@ -513,11 +519,12 @@ fn crash_consumes_one_shot_permission_but_retains_unconfirmed_text() {
     );
     tick(&mut e, reading(900, vec![five(80, 1000)]));
     let active = check(&mut e);
-    assert!(e
+    let job = e
         .complete(&active, Ok(reading(1001, vec![five(1, 19000)])))
         .unwrap()
         .delivery
-        .is_some());
+        .unwrap();
+    assert!(e.claim(&active, &job).unwrap());
     assert!(e.still_current(&active));
     drop(e);
     let mut e = create_engine(base.path());
@@ -545,13 +552,15 @@ fn one_shot_does_not_clear_text_edited_and_restored_mid_send() {
         .unwrap()
         .delivery
         .unwrap();
+    assert!(e.claim(&c, &job).unwrap());
     for message in ["changed", "private sample"] {
         let mut next = e.data.settings.clone();
         next.services.codex.message = message.to_owned();
         e.save(next, e.revision).unwrap();
     }
     assert!(!e.still_current(&c));
-    e.finish(&c, &job, None, &Ok(())).unwrap();
+    e.finish(&c, &job, None, &Ok(crate::cli::SendReceipt::default()))
+        .unwrap();
     assert_eq!(e.data.settings.services.codex.message, "private sample");
 }
 
@@ -585,8 +594,10 @@ fn independent_services_can_both_complete_in_one_poll() {
             .unwrap()
             .delivery
             .unwrap();
+        assert!(e.claim(&c, &job).unwrap());
         assert!(e.still_current(&c));
-        e.finish(&c, &job, None, &Ok(())).unwrap();
+        e.finish(&c, &job, None, &Ok(crate::cli::SendReceipt::default()))
+            .unwrap();
         e.release(c.service, None);
         assert_eq!(e.data.settings.services.get(c.service).message, "");
     }
@@ -665,13 +676,20 @@ fn cleanup_retry_never_touches_an_active_run_and_suspends_further_dispatch() {
         .unwrap()
         .delivery
         .unwrap();
+    assert!(e.claim(&c, &job).unwrap());
     let area = e.prepare(base.path()).unwrap();
     let root = area.root();
     e.recover_runs(base.path());
     assert!(root.exists());
     let unknown = root.join("unknown");
     fs::write(&unknown, "leave alone").unwrap();
-    e.finish(&c, &job, Some(area), &Ok(())).unwrap();
+    e.finish(
+        &c,
+        &job,
+        Some(area),
+        &Ok(crate::cli::SendReceipt::default()),
+    )
+    .unwrap();
     e.release(c.service, None);
     assert!(e.cleanup_warning.is_some());
     assert!(e.prepare(base.path()).is_err());
@@ -796,4 +814,339 @@ fn presentation_only_edits_persist_and_do_not_disarm_a_reset() {
         serde_json::from_str::<Settings>("{}").unwrap().usage_view,
         Pair::default()
     );
+}
+
+fn idle_five() -> Window {
+    Window {
+        period: Period::FiveHour,
+        used: 0,
+        resets_at: None,
+    }
+}
+
+#[test]
+fn a_confirmed_send_and_a_new_timer_are_distinct_transient_signals() {
+    let at = now();
+    for mode in [
+        "started",
+        "unchanged",
+        "running",
+        "started elsewhere",
+        "unknown",
+        "weekly",
+        "different account",
+        "late",
+    ] {
+        let base = folder();
+        let mut e = configured(&base, rule());
+        let previous = if mode == "weekly" {
+            weekly(100, at - 3)
+        } else {
+            five(75, at - 3)
+        };
+        tick(&mut e, reading(at - 300, vec![previous]));
+        let c = check(&mut e);
+        let before = match mode {
+            "weekly" => weekly(0, at + 604790),
+            "running" => five(2, at + 17990),
+            _ => idle_five(),
+        };
+        let j = e
+            .complete(&c, Ok(reading(at, vec![before])))
+            .unwrap()
+            .delivery
+            .unwrap();
+        assert!(e.claim(&c, &j).unwrap());
+        let result = if mode == "unknown" {
+            Err(Failure::Unconfirmed)
+        } else if mode == "started elsewhere" {
+            Ok(crate::cli::SendReceipt {
+                five_hour_before_send: Some(five(0, at + 18000)),
+            })
+        } else {
+            Ok(crate::cli::SendReceipt::default())
+        };
+        e.finish(&c, &j, None, &result).unwrap();
+        e.release(c.service, None);
+        let state = e.status(c.service);
+        match mode {
+            "weekly" | "unknown" => assert_eq!(state.timer_observation, None),
+            "running" | "started elsewhere" => assert_eq!(
+                state.timer_observation,
+                Some(TimerObservation::AlreadyRunning)
+            ),
+            _ => {
+                assert_eq!(state.timer_observation, Some(TimerObservation::Checking));
+                #[cfg(feature = "desktop")]
+                {
+                    assert!(e.checking_timer(c.service, now()));
+                    assert!(!e.checking_timer(c.service, now() + 91));
+                }
+                assert!(state.next_check.unwrap() <= now() + 15);
+                let mut r = reading(
+                    at + if mode == "late" { 400 } else { 20 },
+                    vec![if mode == "unchanged" {
+                        idle_five()
+                    } else {
+                        five(1, at + 18000)
+                    }],
+                );
+                if mode == "different account" {
+                    r.account = "different".into();
+                }
+                assert!(tick(&mut e, r).delivery.is_none());
+                if mode == "unchanged" {
+                    assert_eq!(
+                        e.status(c.service).timer_observation,
+                        Some(TimerObservation::Checking)
+                    );
+                    assert!(tick(&mut e, reading(at + 100, vec![idle_five()]))
+                        .delivery
+                        .is_none());
+                }
+                let expected = match mode {
+                    "started" => Some(TimerObservation::Observed),
+                    "different account" => None,
+                    _ => Some(TimerObservation::Unconfirmed),
+                };
+                assert_eq!(e.status(c.service).timer_observation, expected);
+            }
+        }
+        assert!(!serde_json::to_string(&e.data)
+            .unwrap()
+            .contains("timerObservation"));
+        drop(e);
+        assert_eq!(
+            create_engine(base.path())
+                .status(c.service)
+                .timer_observation,
+            None
+        );
+    }
+}
+
+#[test]
+fn pending_resets_expire_individually_and_do_not_cross_clock_rollbacks() {
+    for at in [999, 19000, 604900] {
+        let mut tracker = Tracker::default();
+        observe(
+            &mut tracker,
+            reading(900, vec![five(90, 1000), weekly(100, 450000)]),
+        );
+        let r = reading(1005, vec![idle_five(), weekly(100, 450000)]);
+        assert!(observe(&mut tracker, r).ready.is_empty());
+        assert!(tracker.status.pending);
+        let mut r = reading(at, vec![idle_five(), weekly(0, 700000)]);
+        r.sample.available = Some(true);
+        let changes = observe(&mut tracker, r);
+        assert!(changes.expired);
+        assert!(!changes
+            .ready
+            .iter()
+            .any(|reset| reset.period == Period::FiveHour));
+    }
+}
+
+#[test]
+fn an_interrupted_preflight_can_resume_once_only_for_the_same_account() {
+    let svc = Service::Codex;
+    let at = now();
+    for switched in [false, true] {
+        let base = folder();
+        let mut e = configured(
+            &base,
+            Rule {
+                forget_after_send: true,
+                ..rule()
+            },
+        );
+        tick(&mut e, reading(at - 60, vec![five(80, at - 2)]));
+        let c = check(&mut e);
+        let out = e.complete(&c, Ok(reading(at, vec![idle_five()]))).unwrap();
+        assert!(out.delivery.is_some());
+        assert!(e.status(svc).pending);
+        drop(e); // crashed during a read, before a durable claim
+        let mut e = create_engine(base.path());
+        assert!(e.data.settings.services.codex.auto_send);
+        let c = check(&mut e);
+        e.complete(&c, Err(Failure::Login)).unwrap();
+        e.release(svc, None);
+        let c = check(&mut e);
+        e.complete(&c, Err(Failure::Unavailable)).unwrap();
+        e.release(svc, None);
+        assert_eq!(e.status(svc).connection, Some(ConnectionIssue::Login));
+        #[cfg(feature = "desktop")]
+        assert!(e.data.trackers.codex.wake_deadline(&rule(), at).is_none());
+        let mut current = reading(at + 60, vec![idle_five()]);
+        if switched {
+            current.account = "another".into();
+        }
+        let c = check(&mut e);
+        let out = e.complete(&c, Ok(current)).unwrap();
+        assert!(e.status(svc).connection.is_none());
+        if switched {
+            assert!(out.delivery.is_none());
+        } else {
+            let j = out.delivery.unwrap();
+            assert!(e.claim(&c, &j).unwrap());
+            assert!(!e.claim(&c, &j).unwrap());
+        }
+        assert!(!e.data.settings.services.codex.auto_send);
+        assert!(!e.status(svc).pending);
+    }
+}
+
+#[test]
+fn pause_while_preflighting_cancels_the_claim() {
+    let base = folder();
+    let mut e = configured(&base, rule());
+    tick(&mut e, reading(900, vec![five(100, 1000)]));
+    let c = check(&mut e);
+    let job = e
+        .complete(&c, Ok(reading(1005, vec![idle_five()])))
+        .unwrap()
+        .delivery
+        .unwrap();
+    e.toggle_pause().unwrap();
+    assert!(!e.claim(&c, &job).unwrap());
+    assert!(!e.data.trackers.codex.status.pending);
+}
+
+#[test]
+fn upgrade_from_1_0_1_keeps_update_preferences_and_an_armed_rule_without_enabling_wake() {
+    let base = folder();
+    let mut e = configured(&base, rule());
+    let mut settings = e.data.settings.clone();
+    settings.auto_update = true;
+    settings.update_url = "https://updates.example.com/latest.json".into();
+    e.save(settings.clone(), e.revision).unwrap();
+    assert!(tick(&mut e, reading(900, vec![five(60, 1000)]))
+        .delivery
+        .is_none());
+    drop(e);
+
+    // Reopen a temporary SQLite store without any fields introduced in 1.1.
+    let db = rusqlite::Connection::open(base.path().join("app.sqlite3")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE app_state SET data = json_remove(data,
+            '$.settings.usageView', '$.settings.wakeForSend', '$.settings.lidAssist',
+            '$.trackers.claude.status.connection', '$.trackers.codex.status.connection',
+            '$.trackers.claude.status.timerObservation', '$.trackers.codex.status.timerObservation')
+         WHERE id=1",
+            [],
+        )
+        .unwrap(),
+        1
+    );
+    drop(db);
+
+    let mut upgraded = create_engine(base.path());
+    assert_eq!(upgraded.data.settings, settings);
+    assert!(!upgraded.data.settings.wake_for_send && !upgraded.data.settings.lid_assist);
+    assert!(tick(&mut upgraded, reading(1010, vec![idle_five()]))
+        .delivery
+        .is_some());
+    drop(upgraded);
+    let mut restarted = create_engine(base.path());
+    assert!(tick(&mut restarted, reading(1020, vec![idle_five()]))
+        .delivery
+        .is_none());
+}
+
+#[test]
+fn unconfigured_services_are_invitations_and_legacy_settings_survive() {
+    let base = folder();
+    let mut e = create_engine(base.path());
+    for err in [Failure::Missing("Codex"), Failure::Login] {
+        let c = check(&mut e);
+        e.complete(&c, Err(err)).unwrap();
+        e.release(c.service, None);
+    }
+    assert!(e.history().unwrap().is_empty());
+    let mut saved = serde_json::to_value(&e.data).unwrap();
+    let s = saved["trackers"]["codex"]["status"]
+        .as_object_mut()
+        .unwrap();
+    s.remove("connection");
+    s.remove("timerObservation");
+    let old: crate::store::Data = serde_json::from_value(saved).unwrap();
+    assert_eq!(old.settings, e.data.settings);
+    assert_eq!(old.trackers.codex.status.connection, None);
+    assert!(!old.settings.services.claude.auto_send && !old.settings.services.codex.auto_send);
+}
+
+#[test]
+fn an_account_switch_in_the_last_check_disables_immediately_and_is_durable() {
+    let base = folder();
+    let mut e = configured(&base, rule());
+    tick(&mut e, reading(900, vec![five(50, 1000)]));
+    let c = check(&mut e);
+    let job = e
+        .complete(&c, Ok(reading(1010, vec![idle_five()])))
+        .unwrap()
+        .delivery
+        .unwrap();
+    e.complete(&c, Err(Failure::AccountChanged)).unwrap();
+    assert!(!e.claim(&c, &job).unwrap());
+    drop(e);
+    let e = create_engine(base.path());
+    assert!(!e.data.settings.services.codex.auto_send && !e.status(Service::Codex).pending);
+    assert!(e.history().unwrap().iter().all(|a| a.kind != "sent"));
+}
+
+#[cfg(feature = "desktop")]
+#[test]
+fn interrupted_reads_retry_without_waking_for_a_login_or_unknown_allowance() {
+    let base = folder();
+    let mut e = configured(&base, rule());
+    let svc = Service::Codex;
+    let mut cfg = e.data.settings.clone();
+    cfg.wake_for_send = true;
+    e.save(cfg, e.revision).unwrap();
+    let at = now();
+    tick(&mut e, reading(at - 50, vec![five(90, at - 2)]));
+    let c = check(&mut e);
+    e.complete(&c, Err(Failure::Interrupted)).unwrap();
+    assert!(e.status(svc).next_check.unwrap() <= now() + 5);
+    let d = e
+        .complete(&c, Ok(reading(at + 1, vec![idle_five()])))
+        .unwrap()
+        .delivery
+        .unwrap();
+    e.complete(&c, Err(Failure::Unavailable)).unwrap();
+    assert!(e.status(svc).next_check.unwrap() <= now() + 20);
+    assert!(!e.claim(&c, &d).unwrap());
+    e.complete(&c, Err(Failure::Login)).unwrap();
+    assert!(e.data.trackers.codex.wake_deadline(&rule(), at).is_none());
+    assert!(e.status(svc).next_check.unwrap() > now() + 20);
+    let mut tracker = Tracker::default();
+    let mut r = reading(at, vec![five(90, at + 50)]);
+    r.sample.available = None;
+    observe(&mut tracker, r);
+    assert!(tracker.wake_deadline(&rule(), at).is_none());
+}
+
+#[cfg(feature = "desktop")]
+#[test]
+fn no_wake_for_a_weekly_blocker_after_a_five_hour_job_has_expired() {
+    let mut tracker = Tracker::default();
+    let cfg = Rule {
+        weekly: false,
+        ..rule()
+    };
+    tracker.observe(
+        Service::Claude,
+        reading(900, vec![five(60, 1000), weekly(100, 25000)]),
+        &cfg,
+        300,
+    );
+    tracker.observe(
+        Service::Claude,
+        reading(1005, vec![idle_five(), weekly(100, 25000)]),
+        &cfg,
+        300,
+    );
+    assert!(tracker.status.pending);
+    assert_eq!(tracker.wake_deadline(&cfg, 1050), None);
 }

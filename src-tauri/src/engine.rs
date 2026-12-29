@@ -1,6 +1,9 @@
 use crate::{
     cli::{Failure, Result as CliResult},
-    model::{now, Activity, Pair, Reading, Rule, Service, Settings, Status},
+    model::{
+        now, Activity, ConnectionIssue, Pair, Period, Reading, Rule, Service, Settings, Status,
+        TimerObservation,
+    },
     store::{Data, Delivery, Entry, Store},
 };
 use std::path::Path;
@@ -11,6 +14,7 @@ pub struct Engine {
     pub revision: u64,
     pub busy: Pair<bool>,
     generations: Pair<u64>,
+    observations: Pair<Option<(i64, TimerObservation)>>,
     pub fault: Option<String>,
     pub cleanup_warning: Option<String>,
     pub stopping: bool,
@@ -30,6 +34,13 @@ pub struct Outcome {
 }
 
 impl Engine {
+    #[cfg(feature = "desktop")]
+    pub fn checking_timer(&self, service: Service, at: i64) -> bool {
+        self.observations.get(service).is_some_and(|(sent, phase)| {
+            phase == TimerObservation::Checking && (0..=90).contains(&at.saturating_sub(sent))
+        })
+    }
+
     pub fn open(db: &Path) -> Result<Self, String> {
         let (store, data) = Store::open(db)?;
         Ok(Self {
@@ -37,6 +48,7 @@ impl Engine {
             data,
             revision: 0,
             generations: Pair::default(),
+            observations: Pair::default(),
             busy: Pair::default(),
             fault: None,
             cleanup_warning: None,
@@ -52,6 +64,11 @@ impl Engine {
 
     pub fn status(&self, service: Service) -> Status {
         let mut s = self.data.trackers.get(service).status.clone();
+        s.timer_observation = self
+            .observations
+            .get(service)
+            .filter(|(at, _)| (0..900).contains(&now().saturating_sub(*at)))
+            .map(|(_, obs)| obs);
         s.busy = *self.busy.get(service);
         if self.data.settings.paused || !self.data.settings.services.get(service).monitor {
             s.next_check = None;
@@ -136,6 +153,7 @@ impl Engine {
             if old.services.get(service) != next.settings.services.get(service)
                 || old.paused != next.settings.paused
             {
+                *self.observations.get_mut(service) = None;
                 *self.generations.get_mut(service) += 1;
             }
         }
@@ -199,6 +217,7 @@ impl Engine {
         }
         let mut next = self.data.clone();
         let tracker = next.trackers.get_mut(svc);
+        let mut observed = *self.observations.get(svc);
         let mut entries = Vec::new();
         match read {
             Ok(reading) => {
@@ -207,6 +226,7 @@ impl Engine {
                 let changes = tracker.observe(svc, reading, &active, next.settings.interval);
                 tracker.status.needs_trust = false;
                 if changes.switched {
+                    observed = None;
                     entries.push(Entry::new(
                         svc,
                         "settings",
@@ -235,7 +255,7 @@ impl Engine {
                     entries.push(Entry::new(
                         svc,
                         "info",
-                        "7일이 지난 전송 대기를 종료했습니다.",
+                        "해당 한도 주기가 지나 전송 대기를 종료했습니다.",
                     ));
                 }
                 if !changes.resets.is_empty() {
@@ -256,6 +276,7 @@ impl Engine {
                     }
                 }
                 if !changes.ready.is_empty() {
+                    tracker.stage(&changes.ready);
                     result.delivery = Some(Delivery {
                         service: svc,
                         account: tracker
@@ -274,14 +295,65 @@ impl Engine {
             }
             Err(error) => {
                 let text = error.to_string();
-                if tracker.status.error.as_ref() != Some(&text) {
+                if matches!(error, Failure::AccountChanged) {
+                    observed = None;
+                    tracker.disarm();
+                    next.settings.services.get_mut(svc).auto_send = false;
+                    entries.push(Entry::new(
+                        svc,
+                        "settings",
+                        "계정이 변경되어 자동 전송을 껐습니다.",
+                    ));
+                }
+                let initial_setup = tracker.account.is_none()
+                    && (matches!(error, Failure::Login)
+                        || (matches!(error, Failure::Missing(_))
+                            && job.rule.executable.is_empty()));
+                if !initial_setup && tracker.status.error.as_ref() != Some(&text) {
                     entries.push(Entry::new(svc, "error", &text));
                 }
                 tracker.status.needs_trust = matches!(error, Failure::TrustRequired);
+                tracker.status.connection = match error {
+                    Failure::Missing(_) => Some(ConnectionIssue::Missing),
+                    Failure::Login => Some(ConnectionIssue::Login),
+                    Failure::NoLimits | Failure::Format => Some(ConnectionIssue::Unsupported),
+                    Failure::Interactive => Some(ConnectionIssue::Setup),
+                    Failure::TrustRequired => Some(ConnectionIssue::Trust),
+                    // A network error after an expired sign-in is not
+                    // evidence that the account has recovered.
+                    _ if tracker.status.connection == Some(ConnectionIssue::Login) => {
+                        Some(ConnectionIssue::Login)
+                    }
+                    _ => None,
+                };
                 tracker.failure(now(), text, next.settings.interval);
                 if tracker.status.needs_trust {
                     tracker.status.next_check = None;
+                } else if matches!(error, Failure::Interrupted) {
+                    tracker.status.next_check = Some(now() + 5);
                 }
+            }
+        }
+        if let Some((sent, TimerObservation::Checking)) = observed {
+            let at = tracker.status.last_attempt.unwrap_or_else(now);
+            let delay = at.saturating_sub(sent);
+            let next_timer = tracker
+                .status
+                .sample
+                .as_ref()
+                .filter(|s| tracker.status.error.is_none() && s.checked_at >= sent)
+                .and_then(|s| s.windows.iter().find(|w| w.period == Period::FiveHour))
+                .and_then(|w| w.resets_at);
+            if !(0..=180).contains(&delay) || tracker.status.connection.is_some() {
+                observed = Some((sent, TimerObservation::Unconfirmed));
+            } else if next_timer.is_some_and(|d| d > at && d > sent) {
+                observed = Some((sent, TimerObservation::Observed));
+            } else if delay >= 90 {
+                observed = Some((sent, TimerObservation::Unconfirmed));
+            } else {
+                let early = at + 30;
+                tracker.status.next_check =
+                    Some(tracker.status.next_check.unwrap_or(early).min(early));
             }
         }
         // A sleeping host can wake before its network or the provider is ready.
@@ -291,18 +363,51 @@ impl Engine {
             let at = tracker.status.last_attempt.unwrap_or_else(now);
             tracker.shorten_wake_retry(&job.rule, at);
         }
-        let reserved = self
-            .store
-            .commit(&mut next, &entries, result.delivery.as_ref())?;
-        if !reserved {
-            result.delivery = None;
-        }
+        self.store.commit(&mut next, &entries, None)?;
         if next.settings != self.data.settings {
             self.revision += 1;
         }
         self.data = next;
+        *self.observations.get_mut(svc) = observed;
         self.fault = None;
         Ok(result)
+    }
+
+    /// The only transition from an eligible reset to a possible outgoing
+    /// request. Persist the unique claim *after* preflight and *before* stdin.
+    pub fn claim(&mut self, check: &Check, delivery: &Delivery) -> Result<bool, String> {
+        let svc = delivery.service;
+        if check.service != svc
+            || !self.still_current(check)
+            || self.cleanup_warning.is_some()
+            || !self.data.settings.services.get(svc).auto_send
+        {
+            return Ok(false);
+        }
+        let mut next = self.data.clone();
+        if !next
+            .trackers
+            .get_mut(svc)
+            .take_staged(&delivery.account, &delivery.resets)
+        {
+            return Ok(false);
+        }
+        let reserved = self.store.commit(&mut next, &[], Some(delivery))?;
+        if next.settings != self.data.settings {
+            self.revision += 1;
+        }
+        self.data = next;
+        Ok(reserved)
+    }
+
+    pub fn abandon(&mut self, area: Option<crate::private_run::PrivateRun>) -> Result<(), String> {
+        if let Some(area) = area {
+            if let Err(error) = self.store.cleanup(area) {
+                self.cleanup_warning = Some(error.clone());
+                return Err(error);
+            }
+        }
+        Ok(())
     }
     pub fn prepare(&self, base: &Path) -> Result<crate::private_run::PrivateRun, String> {
         if self.cleanup_warning.is_some() || self.stopping {
@@ -322,14 +427,11 @@ impl Engine {
         check: &Check,
         delivery: &Delivery,
         area: Option<crate::private_run::PrivateRun>,
-        send: &CliResult<()>,
+        send: &CliResult<crate::cli::SendReceipt>,
     ) -> Result<(), String> {
         let mut error = send.as_ref().err().map(ToString::to_string);
-        if let Some(area) = area {
-            if let Err(e) = self.store.cleanup(area) {
-                self.cleanup_warning = Some(e.clone());
-                error = Some(e);
-            }
+        if let Err(e) = self.abandon(area) {
+            error = Some(e);
         }
         let mut next = None;
         let svc = delivery.service;
@@ -356,6 +458,28 @@ impl Engine {
         if let Some(data) = next {
             self.data = data;
             self.revision += 1;
+        }
+        // A successful CLI reply is not proof of a fresh usage window. Keep
+        // this status in memory only, even when activity recording is off.
+        if let (Ok(receipt), true) = (send, self.still_current(check)) {
+            let status = &mut self.data.trackers.get_mut(svc).status;
+            let last = status
+                .sample
+                .as_ref()
+                .and_then(|s| s.windows.iter().find(|w| w.period == Period::FiveHour));
+            if let Some(w) = receipt.five_hour_before_send.as_ref().or(last) {
+                let at = now();
+                let obs = if w.resets_at.is_some() {
+                    TimerObservation::AlreadyRunning
+                } else if w.used > 0 {
+                    TimerObservation::Unconfirmed
+                } else {
+                    let early = at + 15;
+                    status.next_check = Some(status.next_check.unwrap_or(early).min(early));
+                    TimerObservation::Checking
+                };
+                *self.observations.get_mut(svc) = Some((at, obs));
+            }
         }
         Ok(())
     }

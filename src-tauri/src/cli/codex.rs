@@ -8,45 +8,57 @@ use tokio::{
     time::timeout,
 };
 
-struct Rpc {
+pub(super) struct Rpc {
     input: ChildStdin,
     output: BufReader<ChildStdout>,
 }
 
 impl Rpc {
-    async fn write(&mut self, call: Value) -> Result<()> {
+    pub(super) fn attach(child: &mut tokio::process::Child) -> Result<Self> {
+        Ok(Self {
+            input: child.stdin.take().ok_or(Failure::Start)?,
+            output: BufReader::new(child.stdout.take().ok_or(Failure::Start)?),
+        })
+    }
+    pub(super) async fn write(&mut self, call: Value) -> Result<()> {
         self.input
             .write_all(format!("{call}\n").as_bytes())
             .await
             .map_err(|_| Failure::Unavailable)
     }
-    async fn request(&mut self, id: u64, method: &str, params: Value) -> Result<Value> {
+    pub(super) async fn next(&mut self) -> Result<Value> {
+        let mut buf = Vec::new();
+        let size = (&mut self.output)
+            .take(1_048_576)
+            .read_until(b'\n', &mut buf)
+            .await
+            .map_err(|_| Failure::Unavailable)?;
+        if size == 0 || size == 1_048_576 {
+            return Err(Failure::Unavailable);
+        }
+        serde_json::from_slice(&buf).map_err(|_| Failure::Format)
+    }
+    pub(super) async fn request(&mut self, id: u64, method: &str, params: Value) -> Result<Value> {
         self.write(json!({"id":id,"method":method,"params":params}))
             .await?;
         loop {
-            let mut buf = Vec::new();
-            let size = (&mut self.output)
-                .take(1_048_576)
-                .read_until(b'\n', &mut buf)
-                .await
-                .map_err(|_| Failure::Unavailable)?;
-            if size == 0 || size == 1_048_576 {
-                return Err(Failure::Unavailable);
-            }
-            let msg: Value = serde_json::from_slice(&buf).map_err(|_| Failure::Format)?;
+            let msg = self.next().await?;
             if msg.get("method").is_some() || msg["id"].as_u64() != Some(id) {
                 continue;
             }
             if msg.get("error").is_some() {
-                return Err(Failure::Unavailable);
+                return Err(rpc_failure(&msg["error"]));
             }
             return msg.get("result").cloned().ok_or(Failure::Format);
         }
     }
-    async fn limits(&mut self, version: String) -> Result<Reading> {
+    pub(super) async fn initialize(&mut self) -> Result<()> {
         self.request(1,"initialize",json!({"clientInfo":{"name":"watcher","title":"Watcher","version":env!("CARGO_PKG_VERSION")}})).await?;
         self.write(json!({"method":"initialized","params":{}}))
-            .await?;
+            .await
+    }
+    async fn limits(&mut self, version: String) -> Result<Reading> {
+        self.initialize().await?;
         let identity = self
             .request(2, "account/read", json!({"refreshToken":false}))
             .await?;
@@ -65,6 +77,34 @@ impl Rpc {
     }
 }
 
+fn rpc_failure(error: &Value) -> Failure {
+    // Match explicit authentication errors only. Never forward raw RPC errors
+    // (which can include a server response) to the renderer or SQLite.
+    let text = error["message"].as_str().unwrap_or("").to_ascii_lowercase();
+    if error["code"] == 401
+        || error["data"]["httpStatusCode"] == 401
+        || [
+            "401 unauthorized",
+            "http 401",
+            "not authenticated",
+            "authentication required",
+            "token has expired",
+            "token expired",
+            "not logged in",
+            "login required",
+            "please sign in again",
+            "refresh token was revoked",
+            "reauthentication required",
+        ]
+        .iter()
+        .any(|s| text.contains(s))
+    {
+        Failure::Login
+    } else {
+        Failure::Unavailable
+    }
+}
+
 pub async fn read(client: &Client, version: String) -> Result<Reading> {
     let mut server = client.command(&["app-server", "--stdio", "--forced-login-method", "chatgpt"]);
     if let Some(dir) = &client.run_root {
@@ -74,10 +114,7 @@ pub async fn read(client: &Client, version: String) -> Result<Reading> {
         .stdin(Stdio::piped())
         .spawn()
         .map_err(|_| Failure::Start)?;
-    let mut rpc = Rpc {
-        input: child.stdin.take().ok_or(Failure::Start)?,
-        output: BufReader::new(child.stdout.take().ok_or(Failure::Start)?),
-    };
+    let mut rpc = Rpc::attach(&mut child)?;
     let result = timeout(Duration::from_secs(20), rpc.limits(version)).await;
     drop(rpc);
     if timeout(Duration::from_secs(1), child.wait()).await.is_err() {
@@ -93,9 +130,12 @@ fn parse(
     version: String,
     at: i64,
 ) -> Result<Reading> {
-    let bucket = data["rateLimitsByLimitId"]
-        .get("codex")
-        .unwrap_or(&data["rateLimits"]);
+    let bucket = match &data["rateLimitsByLimitId"] {
+        Value::Null => &data["rateLimits"],
+        Value::Object(all) if all.is_empty() => &data["rateLimits"],
+        Value::Object(all) => all.get("codex").ok_or(Failure::NoLimits)?,
+        _ => return Err(Failure::Format),
+    };
     if !bucket.is_object() || bucket["limitId"].as_str().is_some_and(|id| id != "codex") {
         return Err(Failure::NoLimits);
     }
@@ -105,7 +145,7 @@ fn parse(
         .as_str()
         .or_else(|| account["workspaceName"].as_str())
         .unwrap_or("");
-    if user.is_empty() && email.is_empty() && workspace.is_empty() {
+    if user.is_empty() && email.is_empty() {
         return Err(Failure::Login);
     }
     let key = account_key(Service::Codex, &[user, email, workspace]);
@@ -154,16 +194,21 @@ fn parse(
     }
     windows.sort_by_key(|w| w.period.seconds());
     // A null flag is intentionally not upgraded to true using percentages or the clock.
-    let available = if blocked {
-        Some(false)
-    } else if unknown {
+    let available = if unknown {
         None
     } else {
-        data["ordinaryUsageAllowed"].as_bool()
+        data["ordinaryUsageAllowed"]
+            .as_bool()
+            .map(|allowed| allowed && !blocked)
     };
     let plan = account["planType"]
         .as_str()
-        .filter(|s| s.len() < 45)
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() < 45
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_ ".contains(&b))
+        })
         .unwrap_or("chatgpt")
         .to_owned();
     Ok(Reading {
@@ -183,11 +228,13 @@ pub async fn send(
     account: &str,
     expected_periods: &[Period],
     text: &str,
-    permitted: impl Fn() -> bool,
-) -> Result<()> {
+    permitted: impl FnOnce() -> bool,
+) -> Result<super::SendReceipt> {
     let fresh = read(client, String::new()).await?;
-    if fresh.account != account
-        || fresh.sample.available != Some(true)
+    if fresh.account != account {
+        return Err(Failure::AccountChanged);
+    }
+    if fresh.sample.available != Some(true)
         || expected_periods
             .iter()
             .any(|p| !fresh.sample.windows.iter().any(|w| w.period == *p))
@@ -195,7 +242,6 @@ pub async fn send(
             w.resets_at
                 .is_some_and(|deadline| deadline <= fresh.sample.checked_at)
         })
-        || !permitted()
     {
         return Err(Failure::Changed);
     }
@@ -208,6 +254,9 @@ pub async fn send(
     };
     let db = path_option("sqlite_home", "db")?;
     let logs = path_option("log_dir", "logs")?;
+    if !permitted() {
+        return Err(Failure::Changed);
+    }
     let output = client
         .output(
             &[
@@ -261,7 +310,13 @@ pub async fn send(
         }
     }
     if done {
-        Ok(())
+        Ok(super::SendReceipt {
+            five_hour_before_send: fresh
+                .sample
+                .windows
+                .into_iter()
+                .find(|w| w.period == Period::FiveHour),
+        })
     } else {
         Err(Failure::Unconfirmed)
     }
@@ -308,6 +363,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn app_specific_limits_and_credits_cannot_stand_in_for_included_usage() {
+        let w = json!({"usedPercent":10,"windowDurationMins":300,"resetsAt":14000});
+        let unrelated = json!({"ordinaryUsageAllowed":true,"rateLimitsByLimitId":{"external_app":{"primary":w}},"rateLimits":{"primary":w}});
+        assert!(matches!(parse_fixture(unrelated), Err(Failure::NoLimits)));
+        for allowed in [Value::Null, Value::Bool(false)] {
+            let sample = parse_fixture(
+                json!({"ordinaryUsageAllowed":allowed,"rateLimitResetCredits":{"availableCount":2},
+                    "rateLimits":{"credits":{"hasCredits":true,"balance":"150"},"primary":w}
+                }),
+            )
+            .unwrap()
+            .sample;
+            assert_eq!(sample.available, allowed.as_bool());
+        }
+        assert!(matches!(
+            rpc_failure(&json!({"code":-32600,"message":"401 Unauthorized, PRIVATE"})),
+            Failure::Login
+        ));
+        assert!(matches!(
+            rpc_failure(&json!({"code":503,"message":"offline"})),
+            Failure::Unavailable
+        ));
+    }
     #[test]
     fn conflicting_or_unknown_codex_limits_fail_closed() {
         let w = json!({"usedPercent":4,"windowDurationMins":300,"resetsAt":15000});

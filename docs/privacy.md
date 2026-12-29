@@ -14,16 +14,18 @@ Watcher checks subscription limits locally. The CLIs still communicate with thei
 | Activity | Up to 500 connection, settings, reset and error events. A successful delivery marker is optional. Clear activity in the app. |
 | Cleanup receipts | A randomly generated identifier and ownership evidence. Removed after successful cleanup. |
 | Reply text | Process memory while checking CLI success. Watcher does not display or save it in activity. |
+| Optional tool installs | After approval, Watcher keeps the official tool in a new versioned folder under `tools` and saves its executable path in settings. A completed install survives a cancelled login. Download staging is temporary. |
+| Login and post-send status | The tool manages authentication. Watcher holds connection progress and the five-hour timer observation in memory. A neutral sign-in or setup status and the latest usage reading can persist across launches. |
 
-**Clear activity** clears the visible activity list. Saved messages and duplicate prevention receipts are separate. For a one-time message, enable **Send once and clear the message**. Watcher consumes this permission before starting the CLI, then clears the unmodified template only after success. If the app crashes, delivery fails or the result is unclear, the text stays available for review and the one-shot rule stays off.
+**Clear activity** clears the visible activity list. Saved messages and duplicate prevention receipts are separate. For a one-time message, enable **Send once and clear the message**. Watcher consumes this permission immediately before dispatch, then clears the unmodified template only after success. If the app crashes after claiming the event, delivery fails or the result is unclear, the text stays available for review and the one-shot rule stays off. An interrupted read before that claim can resume with fresh checks within the original period.
 
 Local data lives under `~/Library/Application Support/app.hobbychive.watcher/` on macOS or `%LOCALAPPDATA%\app.hobbychive.watcher\` on Windows. The app uses SQLite secure deletion and requests a WAL checkpoint when a saved message is removed. Filesystem snapshots, external database readers and device backups can retain older data. Avoid storing secrets.
 
 ## What happens during a delivery
 
-1. Watcher verifies that monitoring and the rule are active, the account matches and the reported limits permit ordinary usage. Settings or account changes can cancel a pending send. It claims each reset before dispatch so an ambiguous failure never causes an automatic retry for that reset.
+1. Watcher verifies that monitoring and the rule are active, the account matches and the reported limits permit ordinary usage. Settings or account changes can cancel a pending send.
 2. Watcher creates a fresh, exclusive directory beneath `deliveries`. It records a random marker and the file identities of the directory and its four child folders in SQLite. A stored receipt cannot specify an arbitrary deletion path.
-3. The CLI runs inside the new `work` folder. The prompt is passed over stdin. Watcher redirects supported temporary, log and SQLite locations into the private area. It never builds a shell command from prompt text.
+3. After a final check, Watcher records a unique claim in SQLite. The CLI runs inside the new `work` folder. The prompt is passed over stdin. Watcher redirects supported temporary, log and SQLite locations into the private area. It never builds a shell command from prompt text.
 4. Claude Code runs with `--no-session-persistence`, `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`, safe mode and an empty built-in tool list. Codex runs with `--ephemeral`, a read-only sandbox, history persistence off, user configuration ignored and shell, snapshots, web search, image generation, apps, plugins, memories and subagents disabled for this command.
 5. After success, failure or timeout, Watcher verifies ownership again. It only removes its matching run directory. It never searches user projects or CLI homes for files with a matching name or modification time.
 
@@ -36,6 +38,10 @@ The app checks a live file handle during normal operation and a registered recei
 If an app exits unexpectedly, Watcher attempts cleanup on the next launch. When verification fails, it keeps the questionable items, pauses new automatic deliveries and shows **Retry cleanup**. Wait until no delivery is active, close any program holding the folder open and retry. If a folder appears unrelated, preserve it and inspect its ownership. Avoid deleting a shared CLI home.
 
 ## CLI access
+
+In the [guided connection](connections.md), only an explicit action starts installation or sign-in. Codex supplies a short-lived authorization URL to the native process. Watcher validates the provider origin and local return address, then opens the system browser. The URL, state and login ID are never sent to the WebView or written to Watcher’s database or activity. Codex owns the callback and token exchange. Claude Code handles its own browser flow with output discarded. Browser history and the tools’ own credential stores are outside Watcher cleanup. Cancelling a connection cannot revoke an approval already completed at the provider. Manage or revoke access in the official tool or provider settings.
+
+Watcher does not read browser profiles or scrape websites. It compares local fingerprints derived from account identifiers reported by the tools. An expired sign-in pauses sending and scheduled wakes for the affected service. A user can still see the last successful reading with a warning. A successful sign-in on another account disables the rule. Changing a tool path also resets the baseline. To stop using an account on this computer, turn off its monitoring and auto-send. Watcher will not delete its shared credentials or installed executable.
 
 Watcher uses the CLI’s own login flow and removes common API-key overrides from its child environment. The Claude usage probe may request trust for the dedicated empty `usage-workspace`. An explicit confirmation in Watcher, the displayed path and the expected CLI selection are required before it accepts that prompt. Existing projects are not selected.
 
@@ -51,4 +57,4 @@ The optional [command-line edition](runner.md) has its own local folder, CLI log
 
 ## Network access
 
-The monitoring engine has no Watcher analytics endpoint. The CLIs use their normal service connections. The optional update checker requests an HTTPS manifest and, on approval, the signed release from GitHub or the feed you configure. No history or message content is included in that request.
+The monitoring engine has no Watcher analytics endpoint. The CLIs use their normal service connections. A user-approved tool installation contacts `registry.npmjs.org` for the selected pinned archive. The registry sees the requesting network address and package choice. No Watcher account data, subscription token, message or history is sent to the registry. Provider help links open in the default browser on request. The optional update checker requests an HTTPS manifest and, on approval, the signed release from GitHub or the feed you configure. No history or message content is included in that request.

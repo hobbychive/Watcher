@@ -2,6 +2,8 @@
 //! in an isolated directory and deliver user text via stdin, never in shell syntax.
 mod claude;
 mod codex;
+#[cfg(feature = "desktop")]
+pub(crate) mod login;
 
 use crate::model::{Reading, Service};
 use std::{
@@ -31,6 +33,9 @@ const HIDDEN_ENV: &[&str] = &[
     "CLAUDE_CODE_ENTRYPOINT",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
+    "OPENAI_API_BASE",
+    "CODEX_ACCESS_TOKEN",
+    "CODEX_AUTH_TOKEN",
     "CODEX_API_KEY",
     "CODEX_THREAD_ID",
     "DEBUG",
@@ -61,6 +66,8 @@ pub enum Failure {
     Start,
     #[error("CLI 응답이 늦어 확인을 멈췄습니다. 다음 조회 때 다시 시도합니다.")]
     Timeout,
+    #[error("조회 도중 시간이 크게 바뀌어 최신 사용량을 다시 확인합니다.")]
+    Interrupted,
     #[error("구독 로그인 상태를 확인하세요. API 키는 사용하지 않습니다.")]
     Login,
     #[error("한도 조회에 실패했습니다. 네트워크와 CLI 로그인을 확인하세요.")]
@@ -71,18 +78,39 @@ pub enum Failure {
     Format,
     #[error("Claude Code의 /usage 화면이 최신 상태가 아닙니다. 다음 조회를 기다립니다.")]
     Cached,
-    #[error("Claude Code를 터미널에서 먼저 열어 초기 설정과 로그인을 완료하세요.")]
+    #[error("Claude Code에서 초기 설정을 완료한 뒤 다시 확인하세요.")]
     Interactive,
     #[error("사용량을 읽으려면 Claude Code에 Watcher 전용 폴더를 연결하세요.")]
     TrustRequired,
     #[error("전송 직전 계정이나 한도 상태가 바뀌어 전송을 취소했습니다.")]
     Changed,
+    #[error("전송 직전 계정이 바뀌어 자동 전송을 껐습니다.")]
+    AccountChanged,
     #[error("CLI 전송 결과를 확인하지 못했습니다. 중복을 막기 위해 재전송하지 않습니다.")]
     Unconfirmed,
     #[error("안전한 임시 폴더를 준비하지 못해 메시지를 전송하지 않았습니다.")]
     Isolation,
+    #[cfg(feature = "desktop")]
+    #[error("기존 도구가 다른 인증 방식을 사용합니다. 기존 로그인을 유지했습니다. 구독 계정으로 연결한 도구를 선택하세요.")]
+    OtherLogin,
+    #[cfg(feature = "desktop")]
+    #[error("공식 로그인 페이지를 열지 못했습니다. 기본 브라우저와 도구 버전을 확인하세요.")]
+    Browser,
+    #[cfg(feature = "desktop")]
+    #[error("연결을 취소했습니다.")]
+    Cancelled,
+    #[cfg(feature = "desktop")]
+    #[error("승인이 완료되지 않았습니다. 연결을 다시 시작하세요.")]
+    Approval,
 }
 pub type Result<T> = std::result::Result<T, Failure>;
+
+/// Non-sensitive evidence from the final read, when the provider supports a
+/// second quota check. Never retain a prompt, reply, token or thread ID.
+#[derive(Default, Debug)]
+pub(crate) struct SendReceipt {
+    pub five_hour_before_send: Option<crate::model::Window>,
+}
 
 #[derive(Clone)]
 pub struct Client {
@@ -191,12 +219,14 @@ fn native_binary(path: PathBuf) -> PathBuf {
             package.join(&name),
             package.join("codex"),
         ] {
-            let exe = root
+            let vendor = root
                 .join("vendor")
-                .join(format!("{platform}-pc-windows-msvc"))
-                .join("codex/codex.exe");
-            if executable(&exe) {
-                return exe;
+                .join(format!("{platform}-pc-windows-msvc"));
+            for rel in ["bin/codex.exe", "codex/codex.exe"] {
+                let exe = vendor.join(rel);
+                if executable(&exe) {
+                    return exe;
+                }
             }
         }
     }
@@ -218,6 +248,11 @@ fn executable(path: &Path) -> bool {
 }
 
 impl Client {
+    #[cfg(feature = "desktop")]
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn resolve(service: Service, custom: &str, cwd: &Path) -> Result<Self> {
         let mut dirs = search_dirs();
         let path = if !custom.is_empty() {
@@ -305,10 +340,17 @@ impl Client {
             }
             let ok = child.wait().await.is_ok_and(|s| s.success());
             if !ok {
+                // Claude Code returns a nonzero status and valid JSON when
+                // signed out. A failed executable, locked store or malformed
+                // response must not be treated as permission to replace auth.
+                if args == ["auth", "status", "--json"]
+                    && serde_json::from_slice::<serde_json::Value>(&out)
+                        .is_ok_and(|state| state["loggedIn"] == false)
+                {
+                    return Ok(());
+                }
                 return Err(if text.is_some() {
                     Failure::Unconfirmed
-                } else if args.starts_with(&["auth", "status"]) {
-                    Failure::Login
                 } else {
                     Failure::Unavailable
                 });
@@ -359,8 +401,8 @@ impl Client {
         expected_periods: &[crate::model::Period],
         message: &str,
         area: &crate::private_run::PrivateRun,
-        permitted: impl Fn() -> bool,
-    ) -> Result<()> {
+        permitted: impl FnOnce() -> bool,
+    ) -> Result<SendReceipt> {
         if message.trim().is_empty()
             || message.trim_start().starts_with('/')
             || message.chars().count() > 2000
@@ -369,12 +411,14 @@ impl Client {
             return Err(Failure::Changed);
         }
         area.ready().map_err(|_| Failure::Isolation)?;
-        let permitted = || permitted() && area.ready().is_ok();
+        let permitted = || area.ready().is_ok() && permitted();
         let mut isolated = self.clone();
         isolated.run_root = Some(area.root());
         isolated.cwd = area.root().join("work");
         match self.service {
-            Service::Claude => claude::send(&isolated, account, message, permitted).await,
+            Service::Claude => claude::send(&isolated, account, message, permitted)
+                .await
+                .map(|()| SendReceipt::default()),
             Service::Codex => {
                 codex::send(&isolated, account, expected_periods, message, permitted).await
             }

@@ -5,6 +5,20 @@ export type UsageView = 'used' | 'remaining'
 export type Route = 'home' | 'rules' | 'history' | 'settings'
 export const services = ['claude', 'codex'] as const
 export const names: Record<Service, string> = { claude: 'Claude Code', codex: 'Codex' }
+export const accounts: Record<Service, string> = { claude: 'Claude', codex: 'ChatGPT' }
+export type ConnectionProgress = {
+  service: Service
+  stage: 'downloading' | 'verifying' | 'signingIn' | 'checking'
+  percent: number | null
+}
+export type ConnectionPreview = {
+  service: Service
+  revision: number
+  executable: string | null
+  version: string | null
+  bytes: number | null
+  resuming: boolean
+}
 export const periods = { fiveHour: '5시간', weekly: '주간' } as const
 export interface Quota {
   period: Period
@@ -19,6 +33,8 @@ export interface Sample {
   available: boolean | null
 }
 export interface Status {
+  connection?: 'missing' | 'login' | 'setup' | 'trust' | 'unsupported' | null
+  timerObservation?: 'checking' | 'observed' | 'alreadyRunning' | 'unconfirmed'
   sample: Sample | null
   error: string | null
   lastAttempt: number | null
@@ -59,6 +75,7 @@ export type Activity = {
   detail: string
 }
 export type Dashboard = {
+  connection?: ConnectionProgress | null
   revision: number
   settings: Settings
   providers: Record<Service, Status>
@@ -84,6 +101,16 @@ export type Dashboard = {
   fault: string | null
   cleanupWarning: string | null
   stopping: boolean
+}
+
+export function awaitingConnection(data: Dashboard, service: Service) {
+  const status = data.providers[service]
+  return (
+    !status.sample &&
+    !status.needsTrust &&
+    (status.connection === 'login' ||
+      (status.connection === 'missing' && !data.settings.services[service].executable))
+  )
 }
 
 export function formatPlan(plan: string) {

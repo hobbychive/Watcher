@@ -15,6 +15,7 @@ use tauri::{AppHandle, Manager, WebviewWindowBuilder};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
 
+mod connect;
 mod tray;
 use tray::{changed, setup_tray};
 
@@ -27,6 +28,7 @@ struct Desktop {
     updates: Updates,
     wake: Mutex<wake::Manager>,
     power_status: Mutex<wake::Status>,
+    connection: connect::Connection,
 }
 
 impl Desktop {
@@ -44,6 +46,7 @@ impl Desktop {
             updates: Updates::default(),
             wake: Mutex::new(wake::Manager::default()),
             power_status: Mutex::new(wake::Manager::initial()),
+            connection: connect::Connection::default(),
         })
     }
 
@@ -66,6 +69,7 @@ struct Dashboard {
     fault: Option<String>,
     cleanup_warning: Option<String>,
     wake: wake::Status,
+    connection: Option<connect::Progress>,
     stopping: bool,
 }
 
@@ -95,6 +99,7 @@ fn dashboard(app: AppHandle) -> Result<Dashboard, String> {
         fault: engine.fault.clone(),
         cleanup_warning: engine.cleanup_warning.clone(),
         wake,
+        connection: desktop.connection.progress(),
         stopping: engine.stopping,
     })
 }
@@ -114,6 +119,10 @@ fn save_settings(app: AppHandle, settings: Settings, revision: u64) -> Result<()
         if desktop.updates.busy() {
             return Err("업데이트 확인을 마친 뒤 다시 시도하세요.".into());
         }
+        if desktop.connection.progress().is_some() {
+            return Err("진행 중인 조회나 연결을 마친 후 다시 시도하세요.".into());
+        }
+        connect::check_activation(&e, &settings)?;
         let new_feed = e.data.settings.update_url != settings.update_url;
         e.save(settings, revision)?;
         if new_feed {
@@ -176,6 +185,7 @@ fn quit_watcher(app: AppHandle) {
     // Stop admitting new work. A CLI that already received stdin is allowed to
     // finish so its private directory can be cleaned before process exit.
     app.state::<Desktop>().lock().stopping = true;
+    app.state::<Desktop>().connection.cancel();
     app.state::<Desktop>().wake.lock().unwrap().stop();
     changed(&app);
     exit_if_idle(&app);
@@ -382,6 +392,11 @@ pub fn run() {
             retry_cleanup,
             quit_watcher,
             refresh,
+            connect::preview_connection,
+            connect::connect_service,
+            connect::cancel_connection,
+            connect::connection_help,
+            connect::show_claude_tool,
             connect_claude,
             check_updates
         ])

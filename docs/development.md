@@ -28,6 +28,9 @@ A development app can use the same local data directory as a packaged build. Qui
 | `src-tauri/src/store.rs` | SQLite state, activity, delivery claims and cleanup receipts |
 | `src-tauri/src/private_run.rs` | Exclusive workspaces, ownership checks and crash recovery |
 | `src-tauri/src/desktop.rs` | Tauri commands, timer, tray, notifications and graceful quit |
+| `src-tauri/src/desktop/connect/` | User consent, pinned platform packages, verification, private installation, progress and cancellation |
+| `src-tauri/src/cli/login.rs` | Desktop-only Codex login protocol, URL validation and Claude Code native login |
+| `src/Connection.tsx` | Localized connection dialog and explicit installer approval |
 | `src-tauri/src/wake/` | Earliest eligible reset, scoped macOS wake helper, Windows timer and short power requests |
 | `src-tauri/src/delivery.rs` | Shared preflight, delivery and cleanup for both editions |
 | `src-tauri/src/runner.rs` | Optional command-line edition for an always-on host |
@@ -57,15 +60,31 @@ cargo run --locked --manifest-path src-tauri/Cargo.toml --example check_limits -
 
 ## Reset logic
 
-The first successful sample establishes a baseline. Each service has independent in-flight state. A reset requires a previously used window, a passed deadline and lower utilization with either an advanced deadline or zero usage and no new timer. A selected reset can wait for a second limit to recover. A later reset of the same window supersedes its pending event. Pending resets expire after seven days.
+The first successful sample establishes a baseline. Each service has independent in-flight state. A reset requires a previously used window, a passed deadline and lower utilization with either an advanced deadline or zero usage and no new timer. A selected reset can wait for a second limit to recover. A later reset of the same window supersedes its pending event. Pending triggers expire one corresponding period after the original deadline, five hours or seven days. Backward wall-clock jumps invalidate pending events that would now lie in the future.
 
 A delivery requires all known windows and positive availability evidence. The Codex adapter identifies periods by `windowDurationMins` and requires `ordinaryUsageAllowed`. The Claude adapter parses the built-in English usage screen and requires the five-hour and overall weekly rows. It types `/usage` only at a recognized safe-mode prompt and checks the command menu before pressing Enter. Missing or unrecognized data stops dispatch.
 
-SQLite commits the new state and unique delivery claims in the same transaction. The key combines the service, account fingerprint, window duration and previous deadline. Simultaneous resets share one send. A one-shot rule is disabled in that transaction. Unfinished claims become unknown on startup. Successful one-shot text is cleared only if the original rule is unchanged.
+The first transaction persists the reset as pending, with no permission to dispatch. Final read-only preflight can fail or be interrupted without spending a one-shot permission. The single-use callback before dispatch checks ownership, freshness and rule generation, then transfers the matching pending set to unique SQLite claims and disables a one-shot rule in a single transaction. The key combines service, account fingerprint, duration and previous deadline. Simultaneous resets share one send. Unfinished claims become unknown on startup. Successful one-shot text is cleared only if the original rule is unchanged.
+
+A successful turn and a new deadline are separate signals. A previously idle five-hour limit gets a follow-up after 15 seconds, then roughly every 30 seconds until a timer appears or about 90 seconds pass. Long gaps and account changes cannot prove a new timer. This observation is transient, survives no restart and never triggers an additional message.
 
 Each service’s `usageView` setting is separate from its delivery rule. All thresholds use the original used percentage. Only the presentation layer converts this to the amount left. A displayed weekly limit for Claude Code can delay a pending five-hour delivery but does not independently arm one.
 
 The desktop wake planner requests one event for the earliest eligible deadline plus five seconds. Pause, changes to the rule and cleanup failures invalidate that plan. Waking only lets the ordinary polling path run. On macOS the session helper owns one uniquely identified wake. On Windows the timer ends with the process. See [power options](../README.md#sleep-closed-lids-and-shutdown) for acceptance checks and limitations.
+
+Expired sign-ins suspend wake requests until a successful read. When wake support is on, read failures near a deadline can shorten the next interval to 20 seconds for up to three minutes. A read spanning a wall-clock jump or more than a minute is discarded. A successful delivery may keep the host awake briefly for the timer check. The headless runner shares these delivery checks and never starts an installer, browser or power helper.
+
+## Connection checks and pinned packages
+
+See [supported connections and manual checks](connections.md). The default test suite runs with synthetic accounts. Three opt-in tests check real packages and the boundary of the sign-in flow. The first requires a directory containing the eight public provider archives named by the keys in [packages.json](../src-tauri/src/desktop/connect/packages.json) with a `.tgz` suffix. The second downloads two packages for the current platform to temporary storage and runs only their version commands. The third runs on macOS with a verified native Codex binary. It uses an empty temporary profile and a local callback port, cancels before opening a browser and checks that no credentials were saved.
+
+```sh
+WATCHER_PACKAGE_FIXTURES=/path/to/archives cargo test --manifest-path src-tauri/Cargo.toml --locked --lib inspect_all_pinned_archives -- --ignored --nocapture
+cargo test --manifest-path src-tauri/Cargo.toml --locked --lib download_and_check_host_versions -- --ignored --nocapture
+WATCHER_TEST_CODEX=/absolute/path/to/codex cargo test --manifest-path src-tauri/Cargo.toml --locked --lib official_codex_empty_profile -- --ignored --nocapture
+```
+
+Each entry pins an official scoped npm URL, release version, compressed byte count and SHA-512 in hex. Review the publisher, package metadata, platform, license, digest and executable layout when changing any pin. Never publish the provider archives in a Watcher release. Watcher fetches a single archive over HTTPS after approval, rejects redirects, verifies it before extraction and accepts only regular files in a new private directory. No npm lifecycle scripts run. Existing CLI installations and system PATH remain untouched. The pinned copy is not silently upgraded. To use an independently updated tool, select its trusted executable in Settings, refresh the limits and approve the rule again.
 
 ## Build locally
 
@@ -99,13 +118,19 @@ Build one target at a time in a checkout because each build regenerates the shar
 
 The macOS CLI can also cross-build the Windows package with `npm run release -- x86_64-pc-windows-gnullvm nsis`. This requires the Rust target, LLVM-MinGW for the host architecture and NSIS. Point `LLVM_MINGW_HOME` and `NSIS_HOME` at their installation roots. The helper stages the matching x64 WebView2 loader, LLVM unwind runtime and license. Check the installer on Windows before relying on a cross-build.
 
-Stage the universal DMG, `Watcher.app.tar.gz`, its `.sig`, `Watcher_<version>_x64-setup.exe` and its `.sig` under `artifacts/`. Use `Watcher_<version>_universal.dmg` for the DMG filename. Run `npm run manifest`. It checks the signed bytes, filenames and version before creating `latest.json` and `SHA256SUMS`. For another project, use `npm run manifest -- artifacts https://your-host.example/releases/v1.0.1/` and set `WATCHER_PUBLIC_KEY_PATH` to your public key path.
+Stage the universal DMG, `Watcher.app.tar.gz`, its `.sig`, `Watcher_<version>_x64-setup.exe` and its `.sig` under `artifacts/`. Use `Watcher_<version>_universal.dmg` for the DMG filename. Run `npm run manifest`. It checks the signed bytes, filenames and version before creating `latest.json` and `SHA256SUMS`. For another project, use `npm run manifest -- artifacts https://your-host.example/releases/v1.1.0/` and set `WATCHER_PUBLIC_KEY_PATH` to your public key path.
 
 ```sh
 cd artifacts
 shasum -a 256 -c SHA256SUMS
 cd ..
-cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_release -- release/watcher.pub artifacts/Watcher.app.tar.gz artifacts/Watcher_1.0.1_x64-setup.exe
+cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_release -- release/watcher.pub artifacts/Watcher.app.tar.gz artifacts/Watcher_1.1.0_x64-setup.exe
 ```
 
-The [Tauri updater](https://v2.tauri.app/plugin/updater/) checks the signature and signed version before installation. Apple distribution signing, notarization and Windows Authenticode require separate platform credentials. The first public build uses an ad hoc macOS signature and has no Authenticode certificate.
+The [Tauri updater](https://v2.tauri.app/plugin/updater/) checks the signature and signed version before installation. Apple distribution signing, notarization and Windows Authenticode require separate platform credentials. Watcher 1.1.0 uses an ad hoc macOS signature and has no Authenticode certificate.
+
+### Check the update path
+
+The default feed is [latest.json](https://github.com/hobbychive/Watcher/releases/latest/download/latest.json) on the latest stable release. Upload the two installers, Mac updater archive, both update signatures, manifest and checksums together in a draft. Check the asset digests before publishing. Keep prereleases separate from the stable feed.
+
+After publishing, fetch the default URL without credentials. Compare the manifest with the staged copy and verify the downloaded packages and signatures against the release key. Test **Settings → Updates → Check for updates** in a running older build. A new version should appear without a restart or a change to the automatic check preference. Test installation separately on a disposable profile. The upgrade tests cover persistence of rules, the update preference, opt-in wake settings and duplicate suppression.

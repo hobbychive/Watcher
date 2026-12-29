@@ -2,9 +2,9 @@
 use crate::model::{Period, Reading, Rule, Sample, Service, Status, Window};
 use serde::{Deserialize, Serialize};
 
-/// A missed reset can be observed after a wake or network outage. Never replay
-/// a backlog of messages for windows that have already come and gone.
-const MAX_PENDING_AGE: i64 = 7 * 24 * 3600;
+/// Upper bound on the next wake requested from the OS.
+#[cfg(feature = "desktop")]
+const MAX_WAKE_AHEAD: i64 = 7 * 24 * 3600;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Reset {
@@ -37,28 +37,70 @@ impl Tracker {
     /// sample left over from before the rule, account or pause changed.
     #[cfg(feature = "desktop")]
     pub fn wake_deadline(&self, rule: &Rule, at: i64) -> Option<i64> {
-        if !rule.monitor || !rule.auto_send || self.status.needs_trust {
+        if !rule.monitor
+            || !rule.auto_send
+            || self.status.needs_trust
+            || self.status.connection.is_some()
+        {
             return None;
         }
         let sample = self.status.sample.as_ref()?;
+        if sample.available.is_none() && !self.status.pending {
+            return None;
+        }
         self.anchors
             .iter()
             .filter(|w| {
                 rule.selected(w.period)
                     && w.used > 0
                     && (!rule.exhausted_only || w.used == 100)
-                    && sample.windows.contains(w)
+                    && sample.windows.iter().any(|s| {
+                        s.period == w.period
+                            && (s.resets_at == w.resets_at
+                                || (s.resets_at.is_none() && w.resets_at.is_some_and(|d| at >= d)))
+                    })
             })
             // A pending reset can still be blocked by an unselected limit.
-            .chain(
-                sample
-                    .windows
-                    .iter()
-                    .filter(|w| w.used == 100 && !self.waiting.is_empty()),
-            )
+            .chain(sample.windows.iter().filter(|w| {
+                w.used == 100
+                    && w.resets_at.is_some_and(|deadline| {
+                        self.waiting.iter().any(|event| {
+                            let expires = event.at.saturating_add(event.period.seconds());
+                            at < expires && deadline.saturating_add(5) < expires
+                        })
+                    })
+            }))
             .filter_map(|w| w.resets_at)
-            .filter(|t| *t > at.saturating_sub(180) && *t <= at.saturating_add(MAX_PENDING_AGE))
+            // The provider may have confirmed the reset just before the
+            // connection dropped during the final read, before any prompt.
+            .chain(
+                self.waiting
+                    .iter()
+                    .filter(|_| self.status.error.is_some())
+                    .map(|w| w.at),
+            )
+            .filter(|t| *t > at.saturating_sub(180) && *t <= at.saturating_add(MAX_WAKE_AHEAD))
             .min()
+    }
+
+    /// Keep a confirmed reset durable through the last read-only auth and
+    /// quota checks. A crash here has not handed a prompt to a CLI.
+    pub fn stage(&mut self, resets: &[Reset]) {
+        self.waiting = resets.to_vec();
+        self.status.pending = !self.waiting.is_empty();
+    }
+
+    pub fn take_staged(&mut self, account: &str, resets: &[Reset]) -> bool {
+        if self.account.as_deref() != Some(account)
+            || self.status.error.is_some()
+            || resets.is_empty()
+            || self.waiting != resets
+        {
+            return false;
+        }
+        self.waiting.clear();
+        self.status.pending = false;
+        true
     }
 
     pub fn disarm(&mut self) {
@@ -105,9 +147,13 @@ impl Tracker {
         self.account = Some(reading.account);
         self.status.failures = 0;
         self.status.error = None;
+        self.status.connection = None;
         self.status.last_attempt = Some(now);
         let before = self.waiting.len();
-        self.waiting.retain(|r| now - r.at <= MAX_PENDING_AGE);
+        // Never carry a stale five-hour trigger into a later period, even
+        // when sign-in, network or a second allowance blocked the first try.
+        self.waiting
+            .retain(|r| (0..r.period.seconds()).contains(&now.saturating_sub(r.at)));
         changes.expired = before > self.waiting.len();
         for current in &sample.windows {
             if service == Service::Claude && current.period == Period::Weekly {
@@ -125,7 +171,7 @@ impl Tracker {
                         && rule.monitor
                         && rule.selected(reset.period)
                         && (!rule.exhausted_only || old.used == 100)
-                        && now - at < reset.period.seconds()
+                        && now.saturating_sub(at) < reset.period.seconds()
                     {
                         self.waiting.retain(|w| w.period != reset.period);
                         self.waiting.push(reset);

@@ -14,6 +14,8 @@ import {
   Unplug,
 } from 'lucide-react'
 import {
+  accounts,
+  awaitingConnection,
   formatPlan,
   names,
   services,
@@ -37,6 +39,9 @@ type HomeProps = {
   setUsageView: (s: Service, view: UsageView) => void
   refresh: (s?: Service) => void
   connect: () => void
+  revealClaude: () => void
+  checkUsage: (s: Service) => void
+  beginConnection: (s: Service) => void
 }
 
 type DisplayQuota = Quota & { percent: number; view: UsageView }
@@ -137,6 +142,16 @@ function ServiceCard(props: HomeProps & { service: Service }) {
   const status = data.providers[service]
   const rule = data.settings.services[service]
   const { sample, error, busy, needsTrust } = status
+  const needsLogin = status.connection === 'login'
+  const initialSetup = awaitingConnection(data, service)
+  const setup = status.connection === 'setup' && service === 'claude'
+  const unsupported = status.connection === 'unsupported'
+  const secondaryAction = setup
+    ? props.revealClaude
+    : unsupported
+      ? () => props.checkUsage(service)
+      : () => go('settings')
+  const titleAccount = accounts[service]
   const view = data.settings.usageView[service]
   const windows = (sample?.windows ?? [])
     .map(w => ({
@@ -147,10 +162,11 @@ function ServiceCard(props: HomeProps & { service: Service }) {
     .sort((a, b) => Number(a.period === 'weekly') - Number(b.period === 'weekly'))
   const title = names[service]
   const paused = data.settings.paused
-  const sending = rule.autoSend && rule.monitor && !paused && !data.cleanupWarning
+  const armed = rule.autoSend && rule.monitor && !paused && !data.cleanupWarning && !error
   const unavailable = sample?.available === false
   const unknown = sample?.available === null
   const dormant = sample && !windows.some(w => rule[w.period])
+  const sending = armed && !!sample && !dormant && !unknown && !status.connection
   const plan = sample ? formatPlan(sample.plan) : ''
   return (
     <section aria-label={title} className={'panel provider ' + service}>
@@ -164,9 +180,15 @@ function ServiceCard(props: HomeProps & { service: Service }) {
           )}
         </div>
         <div className="provider-title min-w-0 grow">
-          <h2>{title}</h2>
+          <h2>{initialSetup && rule.monitor ? titleAccount : title}</h2>
           <p className="truncate" title={plan}>
-            {sample ? plan + ' · v' + sample.version : rule.monitor ? t('cli') : t('monitorOff')}
+            {sample
+              ? plan + ' · v' + sample.version
+              : rule.monitor
+                ? initialSetup
+                  ? t(service === 'claude' ? 'viaClaude' : 'viaCodex')
+                  : t('cli')
+                : t('monitorOff')}
           </p>
         </div>
         {rule.monitor && sample && (
@@ -200,10 +222,26 @@ function ServiceCard(props: HomeProps & { service: Service }) {
             <b>{t('disabled')}</b>
             <p>{t('switchHint')}</p>
           </div>
+        ) : initialSetup ? (
+          <div className="connection first-connect">
+            <p>{t(service === 'claude' ? 'claudeAccess' : 'codexAccess')}</p>
+            <button
+              className="button primary"
+              disabled={busy || paused || saving}
+              onClick={() => props.beginConnection(service)}
+            >
+              <Link2 size={16} />
+              {t('connectAccount', { account: titleAccount })}
+            </button>
+            <button className="text-button" onClick={() => go('settings')}>
+              {t('cliSettings')}
+              <ArrowUpRight size={13} />
+            </button>
+          </div>
         ) : error && !sample ? (
           <div className="connection">
             {needsTrust ? <ShieldCheck size={23} /> : <Unplug size={22} />}
-            <p>{native(error)}</p>
+            <p>{setup ? t('finishClaude') : native(error)}</p>
             <div className="flex items-center gap-2">
               {needsTrust ? (
                 <button className="button subtle" disabled={busy || paused} onClick={connect}>
@@ -220,8 +258,8 @@ function ServiceCard(props: HomeProps & { service: Service }) {
                     <RefreshCw size={13} />
                     {t('retry')}
                   </button>
-                  <button className="text-button" onClick={() => go('settings')}>
-                    {t('cliSettings')}
+                  <button className="text-button" onClick={secondaryAction}>
+                    {t(setup ? 'revealClaude' : unsupported ? 'serviceUsage' : 'cliSettings')}
                     <ArrowUpRight size={13} />
                   </button>
                 </>
@@ -242,10 +280,23 @@ function ServiceCard(props: HomeProps & { service: Service }) {
           sample &&
           (error ? (
             <div className="inline-warning">
-              {native(error)}{' '}
+              {needsLogin ? t('needsSignIn') : native(error)}{' '}
               {needsTrust ? (
                 <button disabled={busy || paused} onClick={connect}>
                   {t('connect')}
+                </button>
+              ) : setup ? (
+                <button disabled={busy || paused} onClick={props.revealClaude}>
+                  {t('revealClaude')}
+                </button>
+              ) : unsupported ? (
+                <button onClick={() => props.checkUsage(service)}>{t('serviceUsage')}</button>
+              ) : needsLogin || (status.connection === 'missing' && !rule.executable) ? (
+                <button
+                  disabled={busy || paused || saving}
+                  onClick={() => props.beginConnection(service)}
+                >
+                  {t(needsLogin ? 'signAgain' : 'reconnect')}
                 </button>
               ) : (
                 <span>{t('lastSuccess', { time: deadline(sample.checkedAt, at) })}</span>
@@ -255,10 +306,25 @@ function ServiceCard(props: HomeProps & { service: Service }) {
             <p className="inline-warning">{t('pending')}</p>
           ) : unavailable ? (
             <p className="inline-warning">{t('reached')}</p>
+          ) : service === 'claude' && !windows.some(w => w.period === 'fiveHour') ? (
+            <p className="inline-warning">{t('claudeWeeklyOnly')}</p>
           ) : unknown ? (
             <p className="inline-warning">{t('unknown')}</p>
-          ) : dormant && sending ? (
+          ) : dormant && armed ? (
             <p className="inline-warning">{t('unreported')}</p>
+          ) : status.timerObservation ? (
+            <div role="status" className="timer-evidence">
+              {t(
+                (
+                  {
+                    checking: 'timerChecking',
+                    observed: 'timerObserved',
+                    alreadyRunning: 'timerAlready',
+                    unconfirmed: 'timerUnknown',
+                  } as const
+                )[status.timerObservation],
+              )}
+            </div>
           ) : null)}
       </div>
       <button
@@ -286,6 +352,7 @@ export function Home(props: HomeProps) {
   const paused = data.settings.paused
   const last = Math.max(...active.map(s => data.providers[s].lastAttempt ?? 0), 0)
   const interval = data.settings.interval / 60
+  const onboarding = active.length > 0 && active.every(s => awaitingConnection(data, s))
   return (
     <>
       <Header
@@ -293,11 +360,13 @@ export function Home(props: HomeProps) {
         note={
           paused
             ? t('pausedHint')
-            : !active.length
-              ? t('startHint')
-              : (last ? t('lastCheck', { time: timeOfDay(last, true) }) : t('firstCheck')) +
-                '  ·  ' +
-                t('intervalNote', { minutes: interval })
+            : onboarding
+              ? t('getStarted')
+              : !active.length
+                ? t('startHint')
+                : (last ? t('lastCheck', { time: timeOfDay(last, true) }) : t('firstCheck')) +
+                  '  ·  ' +
+                  t('intervalNote', { minutes: interval })
         }
       >
         <button

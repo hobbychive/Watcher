@@ -15,10 +15,20 @@ import {
   Terminal,
 } from 'lucide-react'
 import { Header, ProviderIcon, Row, Save, Select, Toggle } from './components'
-import { names, now, services, type Service, type Settings } from './types'
+import { accounts, names, now, services, type Service, type Settings } from './types'
 import type { FormProps } from './Rules'
 
-export function Preferences({ settings, data, change, save, dirty, saving, invoke, ask }: FormProps) {
+export function Preferences({
+  settings,
+  data,
+  change,
+  save,
+  dirty,
+  saving,
+  invoke,
+  ask,
+  beginConnection,
+}: FormProps) {
   const { t, deadline, native } = useLocale()
   const patch = (next: Partial<Settings>) => change({ ...settings, ...next })
   const update = data.update
@@ -165,7 +175,7 @@ export function Preferences({ settings, data, change, save, dirty, saving, invok
           </>
         )}
       </section>
-      <h2 className="form-heading">{t('cli')}</h2>
+      <h2 className="form-heading">{t('accountSettings')}</h2>
       <div className="panel form-panel">
         {services.map(s => (
           <div key={s} className="path-field">
@@ -177,6 +187,19 @@ export function Preferences({ settings, data, change, save, dirty, saving, invok
               </span>
               <button
                 className="text-button ml-auto"
+                disabled={
+                  dirty ||
+                  saving ||
+                  data.providers[s].busy ||
+                  settings.paused ||
+                  !settings.services[s].monitor
+                }
+                onClick={() => beginConnection(s)}
+              >
+                {t('connectAccount', { account: accounts[s] })}
+              </button>
+              <button
+                className="text-button"
                 disabled={!settings.services[s].executable}
                 onClick={() => setPath(s, '')}
               >

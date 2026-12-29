@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0](https://github.com/hobbychive/Watcher/releases/tag/v1.1.0) · 2026-12-29
+
+This release includes the weekly limits, per-service quota display, optional wake scheduling and standalone runner introduced in 1.1.0-beta.1. Existing users can check **Settings → Updates** and choose when to install. Guided setup and wake scheduling remain experimental.
+
+- Connect an existing Claude Code or Codex sign-in from the dashboard. If the official client is missing, approve a verified local download and sign in through the provider’s browser flow. Existing CLI paths remain available.
+- Gate new auto-send rules on fresh subscription readings. Show only reported windows, including weekly-only plans. A new five-hour timer is tracked separately from a successful message.
+- Keep confirmed resets pending across preflight failures. Claim them once, immediately before dispatch. Discard stale reads after sleep, stop wake requests on expired authentication and turn off auto-send on account changes.
+- Add English and Korean Mac first-launch instructions, [connection verification](docs/connections.md) and device-specific sleep guidance.
+
 ## [1.1.0-beta.1](https://github.com/hobbychive/Watcher/releases/tag/v1.1.0-beta.1) · 2026-12-29
 
 - Show Claude Code’s all-model weekly limit alongside its five-hour limit on the dashboard and in the menu. The weekly limit still gates five-hour sends.

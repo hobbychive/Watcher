@@ -2,7 +2,7 @@ use super::{quit_watcher, schedule, show, Desktop};
 use crate::{
     engine::Engine,
     i18n::Language,
-    model::{Service, UsageView},
+    model::{ConnectionIssue, Service, UsageView},
 };
 use muda::{Menu, MenuItem, PredefinedMenuItem};
 use std::cell::OnceCell;
@@ -91,6 +91,14 @@ fn detail(e: &Engine, service: Service) -> String {
         "감시 꺼짐".to_owned()
     } else if s.busy && s.sample.is_none() {
         "조회 중…".to_owned()
+    } else if s.sample.is_none()
+        && (s.connection == Some(ConnectionIssue::Login)
+            || (s.connection == Some(ConnectionIssue::Missing)
+                && cfg.services.get(service).executable.is_empty()))
+    {
+        "연결 안 됨".to_owned()
+    } else if s.connection == Some(ConnectionIssue::Login) {
+        "다시 로그인".to_owned()
     } else if s.error.is_some() {
         "확인 필요".to_owned()
     } else if let Some(mut reading) = s.sample {
@@ -174,6 +182,9 @@ pub(super) fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                     let mut e = desktop.lock();
                     if let Err(msg) = e.toggle_pause() {
                         e.fault = Some(msg);
+                    }
+                    if e.data.settings.paused {
+                        desktop.connection.cancel();
                     }
                 }
                 changed(app);

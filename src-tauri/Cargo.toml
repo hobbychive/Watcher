@@ -1,6 +1,6 @@
 [package]
 name = "watcher"
-version = "1.1.0-beta.1"
+version = "1.1.0"
 description = "A tray monitor for Claude Code and Codex subscription usage"
 license = "MIT"
 repository = "https://github.com/hobbychive/Watcher"
@@ -14,12 +14,17 @@ desktop = [
     "dep:tauri-build", "dep:tauri", "dep:muda", "dep:tauri-plugin-autostart",
     "dep:tauri-plugin-updater", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-notification",
     "dep:objc2", "dep:objc2-foundation", "dep:objc2-app-kit", "dep:windows-sys",
+    "dep:reqwest", "dep:rustls", "dep:flate2", "dep:tar",
 ]
 
 [build-dependencies]
 tauri-build = { optional = true, version = "2", features = [] }
 
 [dependencies]
+reqwest = { version = "0.13", optional = true, default-features = false, features = ["rustls-no-provider", "stream"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std"] }
+flate2 = { version = "1", optional = true }
+tar = { version = "0.4", optional = true, default-features = false }
 url = "2"
 # Keep Tauri's menu backend in sync for native attributed tray titles.
 tauri = { optional = true, version = "~2.13.1", features = ["tray-icon", "image-png"] }
@@ -46,11 +51,11 @@ sys-locale = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", optional = true }
-objc2-app-kit = { optional = true, version = "0.3", default-features = false, features = ["std", "NSAttributedString", "NSFont", "NSParagraphStyle", "NSStringDrawing", "NSText", "objc2-core-foundation"] }
-objc2-foundation = { optional = true, version = "0.3", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSDictionary", "NSString"] }
+objc2-app-kit = { optional = true, version = "0.3", default-features = false, features = ["std", "NSAttributedString", "NSFont", "NSParagraphStyle", "NSStringDrawing", "NSText", "NSWorkspace", "objc2-core-foundation"] }
+objc2-foundation = { optional = true, version = "0.3", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSDictionary", "NSString", "NSURL"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", optional = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_Power"] }
+windows-sys = { version = "0.61.2", optional = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

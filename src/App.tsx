@@ -13,7 +13,9 @@ import {
 } from 'lucide-react'
 import { Alert, Dialog, type DialogState } from './components'
 import { History } from './History'
+import { awaitingConnection } from './types'
 import { Home } from './Home'
+import { Connection } from './Connection'
 import { Rules } from './Rules'
 import { Preferences } from './Preferences'
 import { now, services, type Dashboard, type Route, type Service, type Settings } from './types'
@@ -25,6 +27,7 @@ export default function App() {
   const [time, setTime] = useState(now)
   const [saving, setSaving] = useState(false)
   const [dialog, setDialog] = useState<DialogState>()
+  const [setup, setSetup] = useState<Service>()
   const [toast, setToast] = useState<{ text: string; error: boolean }>()
   const [route, setRoute] = useState<Route>('home')
   const [start, setStart] = useState<Service>('claude')
@@ -179,12 +182,19 @@ export default function App() {
     },
     ask: setDialog,
     invoke,
+    beginConnection: (s: Service) => {
+      if (!dirty) {
+        go('home')
+        setSetup(s)
+      }
+    },
   }
   const enabled = services.filter(s => settings.services[s].monitor)
-  const errors = enabled.filter(s => data.providers[s].error)
+  const linked = enabled.filter(s => !awaitingConnection(data, s))
+  const errors = linked.filter(s => data.providers[s].error)
   const state = settings.paused
     ? 'paused'
-    : !enabled.length
+    : !linked.length
       ? 'inactive'
       : errors.length || data.cleanupWarning || data.fault
         ? 'warning'
@@ -225,7 +235,7 @@ export default function App() {
                 : state === 'paused'
                   ? t('paused')
                   : state === 'inactive'
-                    ? t('monitorOff')
+                    ? t(enabled.length ? 'connectFirst' : 'monitorOff')
                     : t('attention')}
             </div>
             {nav('settings')}
@@ -278,6 +288,9 @@ export default function App() {
                   })
                 }
                 refresh={s => void invoke('refresh', { service: s ?? null })}
+                beginConnection={setSetup}
+                revealClaude={() => void invoke('show_claude_tool')}
+                checkUsage={s => void invoke('connection_help', { page: s + 'Usage' })}
                 connect={() =>
                   setDialog({
                     title: t('connectClaude'),
@@ -314,6 +327,14 @@ export default function App() {
           </div>
         </main>
         {dialog && <Dialog dialog={dialog} close={() => setDialog(undefined)} />}
+        {(setup || data.connection) && (
+          <Connection
+            service={setup ?? data.connection!.service}
+            progress={data.connection}
+            refresh={load}
+            close={() => setSetup(undefined)}
+          />
+        )}
         {toast && (
           <div
             className={'toast ' + (toast.error ? 'problem' : '')}

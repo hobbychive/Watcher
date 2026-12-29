@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { type Dashboard, type Rule, type Settings, type Status } from '../src/types'
+import { type Dashboard, type Rule, type Service, type Settings, type Status } from '../src/types'
 
 const at = 1798542000
 function fixture(): Dashboard {
@@ -75,7 +75,7 @@ function fixture(): Dashboard {
       { id: 2, at: at - 2818, service: 'claude', kind: 'connected', detail: 'CLI 연결 및 한도 확인' },
       { id: 1, at: at - 2920, service: null, kind: 'settings', detail: '전체 감시 재시작' },
     ],
-    version: '1.1.0-beta.1',
+    version: '1.1.0',
     autoStart: false,
     wake: { mac: true, authorized: false, scheduledAt: null, holding: false, failed: false },
     fault: null,
@@ -99,6 +99,7 @@ async function open(page: Page, initial = fixture()) {
   await page.clock.setFixedTime(new Date(at * 1000))
   await page.addInitScript((state: Dashboard) => {
     let handler: () => void = () => {}
+    let finish: ((success: boolean) => void) | undefined
     Object.assign(window, {
       isTauri: true,
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
@@ -107,7 +108,19 @@ async function open(page: Page, initial = fixture()) {
           handler = fn
           return 1
         },
-        async invoke(name: string, args: { settings: Settings; revision: number; enabled: boolean }) {
+        async invoke(
+          name: string,
+          args: {
+            settings: Settings
+            revision: number
+            enabled: boolean
+            service: Service
+            install?: boolean
+            executable?: string | null
+            installVersion?: string | null
+            page?: string
+          },
+        ) {
           switch (name) {
             case 'plugin:event|listen':
               return 1
@@ -115,6 +128,75 @@ async function open(page: Page, initial = fixture()) {
               return
             case 'dashboard':
               return JSON.parse(JSON.stringify(state))
+            case 'show_claude_tool':
+              if (state.providers.claude.connection !== 'setup') throw new Error('bad setup')
+              document.body.dataset.folder = 'shown'
+              return
+            case 'connection_help':
+              if (!args.page || !/^(claude|codex)(Terms|Usage)$/.test(args.page))
+                throw new Error('invalid link')
+              document.body.dataset.guide = args.page
+              return
+            case 'preview_connection': {
+              const installed = state.providers[args.service].connection !== 'missing'
+              return {
+                service: args.service,
+                revision: state.revision,
+                executable: installed ? '/example/bin/' + args.service : null,
+                version: installed ? null : args.service === 'codex' ? '0.180.0' : '2.1.358',
+                bytes: installed ? null : args.service === 'codex' ? 147801584 : 160566728,
+                resuming: state.settings.services[args.service].autoSend,
+              }
+            }
+            case 'connect_service': {
+              const p = state.providers[args.service]
+              if (
+                state.connection ||
+                state.revision !== args.revision ||
+                (p.connection === 'missing'
+                  ? !args.installVersion || args.executable !== null
+                  : !args.executable)
+              )
+                throw new Error('bad consent')
+              state.connection = {
+                service: args.service,
+                stage: args.installVersion ? 'downloading' : 'signingIn',
+                percent: args.installVersion ? 25 : null,
+              }
+              p.busy = true
+              handler()
+              const ok = await new Promise<boolean>(resolve => {
+                finish = resolve
+                window.addEventListener(
+                  'watcher:mock-browser',
+                  () => {
+                    state.connection = { service: args.service, stage: 'signingIn', percent: null }
+                    handler()
+                  },
+                  { once: true },
+                )
+                window.addEventListener('watcher:mock-approved', () => resolve(true), { once: true })
+              })
+              p.busy = false
+              state.connection = null
+              if (!ok) {
+                handler()
+                throw '연결을 취소했습니다.'
+              }
+              p.error = null
+              p.connection = null
+              p.sample = {
+                plan: 'pro',
+                version: '0.180.0',
+                available: true,
+                checkedAt: Math.floor(Date.now() / 1000),
+                windows: [{ period: 'weekly', used: 42, resetsAt: null }],
+              }
+              break
+            }
+            case 'cancel_connection':
+              finish?.(false)
+              return
             case 'save_settings':
               if (state.revision !== args.revision) throw new Error('stale')
               state.settings = args.settings
@@ -144,6 +226,14 @@ async function open(page: Page, initial = fixture()) {
               state.wake.scheduledAt = Math.floor(Date.now() / 1000) + 7200
               break
             case 'check_updates':
+              if (args.install === false) {
+                document.body.dataset.updateCheck = 'checked'
+                state.update.version = document.body.dataset.availableVersion ?? null
+              } else if (args.install === true) {
+                document.body.dataset.updateInstall = 'requested'
+              } else {
+                throw new Error('missing update intent')
+              }
               state.update.lastChecked = Math.floor(Date.now() / 1000)
               break
             default:
@@ -403,6 +493,33 @@ test('English documentation screenshots, safety controls and compact mode', asyn
   await expect(page.getByRole('button', { name: 'Check for updates' })).toBeEnabled()
 })
 
+test('detect a signed update in a running app and keep installation opt-in', async ({ page }) => {
+  const state = fixture()
+  const latest = state.version
+  state.version = '1.0.1'
+  state.update.configured = true
+  state.settings.autoUpdate = true
+  await open(page, state)
+  await page.locator('body').evaluate((el, v) => (el.dataset.availableVersion = v), latest)
+  const settings = page.getByRole('button', { name: '환경설정', exact: true })
+  await settings.click()
+  await expect(page.getByText('Watcher 1.0.1', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '업데이트 확인' }).click()
+  const body = page.locator('body')
+  await expect(body).toHaveAttribute('data-update-check', 'checked')
+  const prompt = page.getByText(`새 버전 ${latest}을 설치할 수 있습니다.`)
+  await expect(prompt).toBeVisible()
+  await expect(settings.locator('.tiny-dot')).toBeVisible()
+  const install = page.getByRole('button', { name: '설치', exact: true })
+  await install.click()
+  await page.getByRole('button', { name: '취소', exact: true }).click()
+  await expect(body).not.toHaveAttribute('data-update-install')
+  await expect(prompt).toBeVisible()
+  await install.click()
+  await page.getByRole('button', { name: '설치 및 재시작' }).click()
+  await expect(body).toHaveAttribute('data-update-install', 'requested')
+})
+
 test('English connection warning and trust confirmation', async ({ page }) => {
   const state = fixture()
   state.settings.language = 'en'
@@ -469,6 +586,7 @@ test('independent quota displays update both Codex windows and preserve time and
   page,
 }) => {
   const sample = fixture()
+  sample.providers.codex.sample!.plan = 'plus'
   sample.providers.codex.sample!.windows.unshift({ period: 'fiveHour', used: 86, resetsAt: at + 840 })
   await open(page, sample)
   const claude = page.getByRole('region', { name: 'Claude Code' })
@@ -527,5 +645,187 @@ test('percentage boundaries keep zero and full accurate in English', async ({ pa
   await expect(
     page.getByRole('region', { name: 'Codex' }).getByRole('meter', { name: 'Weekly remaining quota' }),
   ).toHaveAttribute('aria-valuenow', '100')
+  await expectEnglish(page)
+})
+
+test('a web subscriber approves only the selected official download and browser connection', async ({
+  page,
+}) => {
+  const state = fixture()
+  state.history = []
+  for (const service of ['claude', 'codex'] as const) {
+    state.providers[service].sample = null
+    state.providers[service].connection = 'missing'
+    state.providers[service].error = 'CLI missing'
+  }
+  await open(page, state)
+  await expect(page.getByText('계정을 연결해 사용량과 다음 초기화 시각을 확인하세요.')).toBeVisible()
+  await capture(page, 'connect-start')
+  const claude = page.getByRole('button', { name: 'Claude 연결', exact: true })
+  await claude.click()
+  const box = page.getByRole('dialog')
+  await expect(box).toContainText('Claude Code 2.1.358')
+  await expect(box).toContainText('161 MB')
+  await expect(box).toContainText('자동 전송은 직접')
+  await capture(page, 'connect-claude')
+  await box.getByRole('button', { name: '취소', exact: true }).click()
+  await expect(box).toHaveCount(0)
+  await page.getByRole('button', { name: 'ChatGPT 연결', exact: true }).click()
+  await expect(box).toContainText('Codex 0.180.0')
+  await box.getByRole('button', { name: '설치하고 연결' }).click()
+  await expect(box).toContainText('25%')
+  await page.evaluate(() => window.dispatchEvent(new Event('watcher:mock-browser')))
+  await expect(box).toContainText('로그인 확인 중')
+  await capture(page, 'connect-browser')
+  await page.evaluate(() => window.dispatchEvent(new Event('watcher:mock-approved')))
+  await expect(box).toHaveCount(0)
+  await expect(page.getByRole('meter', { name: '주간 사용률' })).toHaveAttribute('aria-valuenow', '42')
+  await expect(claude).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Codex 자동 전송 설정' })).toContainText('꺼짐')
+})
+
+test('expired sign-in waits for the user and allows cancellation without an install', async ({
+  page,
+}) => {
+  const state = fixture()
+  state.settings.language = 'en'
+  state.providers.codex.error = '구독 로그인 상태를 확인하세요. API 키는 사용하지 않습니다.'
+  state.providers.codex.connection = 'login'
+  state.settings.services.codex.autoSend = true
+  await open(page, state)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Codex auto-send settings' })).toContainText('Paused')
+  await page.getByRole('button', { name: 'Sign in again' }).click()
+  const box = page.getByRole('dialog')
+  await expect(box).toContainText('/example/bin/codex')
+  await expect(box).not.toContainText('Install and connect')
+  await expect(box).toContainText('same account')
+  await page.setViewportSize({ width: 830, height: 610 })
+  await expectEnglish(page)
+  await capture(page, 'connect-existing')
+  await box.getByRole('button', { name: 'Continue' }).click()
+  await box.getByRole('button', { name: 'Cancel connection' }).click()
+  await expect(box).toContainText('Connection cancelled')
+  await expect(page.getByText(/authUrl|access_token|redirect_uri/)).toHaveCount(0)
+})
+test('unverified service cannot enable auto-send and Pro has no synthetic five-hour trigger', async ({
+  page,
+}) => {
+  const state = fixture()
+  state.providers.claude.sample!.available = null
+  await open(page, state)
+  await page.getByRole('button', { name: 'Claude Code 자동 전송 설정' }).click()
+  await expect(page.getByRole('switch', { name: 'Claude Code 자동 전송' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Codex', exact: true }).click()
+  await expect(page.getByRole('button', { name: '5시간 한도' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '주간 한도' })).toBeVisible()
+  await page.getByRole('switch', { name: 'Codex 자동 전송' }).click()
+  await expect(page.getByText(/Instant 일반 텍스트/)).toBeVisible()
+})
+
+test('delivery confirmation is separate from observing a new window', async ({ page }) => {
+  const state = fixture()
+  state.providers.claude.timerObservation = 'observed'
+  state.providers.codex.sample!.plan = 'plus'
+  state.providers.codex.sample!.windows.unshift({ period: 'fiveHour', used: 0, resetsAt: null })
+  state.providers.codex.timerObservation = 'unconfirmed'
+  await open(page, state)
+  await expect(page.getByText('전송 후 새 5시간 타이머가 확인됐습니다.')).toBeVisible()
+  await expect(page.getByText(/새 타이머는 확인되지 않았습니다/)).toBeVisible()
+})
+
+test('first run in English explains the Codex dependency and help links before obtaining consent', async ({
+  page,
+}) => {
+  const state = fixture()
+  state.settings.language = 'en'
+  state.history = []
+  for (const service of ['claude', 'codex'] as const) {
+    state.providers[service].sample = null
+    state.providers[service].connection = 'missing'
+    state.providers[service].error = 'missing'
+  }
+  await open(page, state)
+  await expect(page.getByText('Ready to connect')).toBeVisible()
+  await expectEnglish(page)
+  await capture(page, 'connect-start-en')
+  await page.getByRole('button', { name: 'Connect ChatGPT', exact: true }).click()
+  const box = page.getByRole('dialog')
+  await expect(box).toContainText('Codex 0.180.0')
+  await expect(box).toContainText('148 MB')
+  await box.getByRole('button', { name: 'Provider terms' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-guide', 'codexTerms')
+  await box.getByRole('button', { name: 'Check usage' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-guide', 'codexUsage')
+  await expect(box).toContainText('Install and connect')
+  await capture(page, 'connect-confirm-en')
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveCount(0)
+  await page.getByRole('button', { name: 'Connect Claude', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('Claude Code 2.1.358')
+  await page.setViewportSize({ width: 830, height: 610 })
+  await capture(page, 'connect-compact-en')
+  await expectEnglish(page)
+})
+
+test('no second service required and stale data cannot activate auto-send', async ({ page }) => {
+  const state = fixture()
+  state.settings.language = 'en'
+  state.providers.codex.sample!.checkedAt -= 5000
+  state.providers.claude.sample = null
+  state.providers.claude.connection = 'missing'
+  state.providers.claude.error = 'missing'
+  await open(page, state)
+  await expect(page.getByText('Needs attention')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Codex auto-send settings' }).click()
+  await expect(page.getByRole('switch', { name: 'Codex auto-send' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Check usage' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-guide', 'codexUsage')
+})
+
+test('Claude weekly-only is visible without a five-hour trigger', async ({ page }) => {
+  const state = fixture()
+  state.settings.language = 'en'
+  const sample = state.providers.claude.sample!
+  sample.plan = 'ultra'
+  sample.available = null
+  sample.windows.shift()
+  await open(page, state)
+  const provider = page.getByRole('region', { name: 'Claude Code' })
+  await expect(provider.getByRole('meter')).toHaveCount(1)
+  await expect(provider).toContainText('Only a weekly limit is visible')
+  await page.getByRole('button', { name: 'Claude Code auto-send settings' }).click()
+  await expect(page.getByRole('switch', { name: 'Claude Code auto-send' })).toBeDisabled()
+  await expect(page.getByText(/Only a weekly limit/)).toBeVisible()
+})
+
+test('a first-run setup screen is handed back to Claude Code', async ({ page }) => {
+  const state = fixture()
+  state.providers.claude.sample = null
+  state.providers.claude.connection = 'setup'
+  state.providers.claude.error = 'Claude Code에서 초기 설정을 완료한 뒤 다시 확인하세요.'
+  await open(page, state)
+  await page.getByRole('button', { name: '도구 폴더 보기' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-folder', 'shown')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('unavailable subscription limits point to provider help and leave sending paused', async ({
+  page,
+}) => {
+  const state = fixture()
+  state.settings.language = 'en'
+  state.providers.codex.sample = null
+  state.providers.codex.connection = 'unsupported'
+  state.providers.codex.error = '이 계정에 표시할 수 있는 사용량 한도가 없습니다.'
+  state.settings.services.claude.autoSend = true
+  state.providers.claude.sample!.available = null
+  await open(page, state)
+  await expect(page.getByRole('button', { name: 'Claude Code auto-send settings' })).toContainText(
+    'Paused',
+  )
+  await page.getByRole('button', { name: 'Check usage' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-guide', 'codexUsage')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expectEnglish(page)
 })

@@ -101,8 +101,8 @@
   ],
   "reached": ["사용 한도에 도달했습니다.", "Usage limit reached."],
   "unknown": [
-    "사용 가능 여부가 불분명해 전송을 보류합니다.",
-    "Auto-send is on hold until availability is confirmed."
+    "일반 사용 가능 여부를 확인할 수 없어 사용량만 표시합니다.",
+    "Usage is shown for reference. Auto-send needs confirmation of included usage."
   ],
   "unreported": [
     "선택한 한도가 현재 계정에 표시되지 않습니다.",
@@ -127,8 +127,8 @@
     "Watcher will send one new message to {services} each time a selected limit resets and the service is available."
   ],
   "tokenNotice": [
-    "전송과 응답은 구독 사용량을 소모합니다. 기존 대화를 이어가거나 작업을 실행하지 않습니다.",
-    "Messages and responses count toward your subscription usage. Watcher starts a fresh conversation and does not resume previous tasks."
+    "전송과 응답은 구독 사용량을 소모합니다. 새 5시간 주기 시작은 제공사 집계에 따릅니다. Watcher는 유료 API나 추가 크레딧을 켜지 않습니다. 제공사에 이미 설정한 추가 사용 요금은 따로 확인하세요.",
+    "Messages and responses count toward your subscription. The provider decides when a new five-hour window starts. Watcher never enables paid APIs or extra credits. Check any paid overage settings already active on your account."
   ],
   "enable": ["켜고 저장", "Enable and save"],
   "rulesHint": [
@@ -278,8 +278,8 @@
     "Auto-detect or enter the full path to {name}"
   ],
   "pathNote": [
-    "해당 CLI에서 먼저 구독 계정으로 로그인하세요. 실행 경로를 바꾸면 안전을 위해 해당 서비스의 자동 전송이 꺼집니다.",
-    "Sign in to each CLI with your subscription account. Changing a path turns off auto-send for that service."
+    "대시보드에서도 구독을 연결할 수 있습니다. 실행 경로를 바꾸면 해당 서비스의 자동 전송이 꺼집니다.",
+    "You can also connect on the dashboard. Changing the executable turns off auto-send for that service."
   ],
   "updates": ["업데이트", "Updates"],
   "unsigned": [
@@ -329,5 +329,110 @@
     "Watcher will finish any delivery and clean up before quitting."
   ],
   "quit": ["종료", "Quit"],
-  "quitApp": ["앱 종료", "Quit app"]
+  "quitApp": ["앱 종료", "Quit app"],
+  "getStarted": [
+    "계정을 연결해 사용량과 다음 초기화 시각을 확인하세요.",
+    "Connect an account to see usage and reset times."
+  ],
+  "connectAccount": ["{account} 연결", "Connect {account}"],
+  "signAgain": ["다시 로그인", "Sign in again"],
+  "viaClaude": ["Claude Code로 구독 연결", "Subscription via Claude Code"],
+  "viaCodex": ["Codex로 구독 연결", "Subscription via Codex"],
+  "claudeAccess": [
+    "Claude Code가 포함된 구독으로 Claude 웹과 공유하는 한도를 확인하세요.",
+    "See shared Claude web usage on plans that include Claude Code."
+  ],
+  "codexAccess": [
+    "Codex 한도를 확인하세요. ChatGPT와 공유하는 범위는 요금제에 따라 다릅니다.",
+    "See the limits reported by Codex. Sharing with ChatGPT depends on your plan."
+  ],
+  "needsSignIn": [
+    "로그인한 뒤 한도가 확인되면 자동 전송을 재개할 수 있습니다.",
+    "Sign in and verify your limits to resume auto-send."
+  ],
+  "checkingTool": ["공식 도구를 찾는 중…", "Looking for the official tool…"],
+  "installCopy": ["{tool} {version} · 약 {size} MB", "{tool} {version} · about {size} MB"],
+  "installHow": [
+    "공식 npm 저장소에서 내려받아 무결성을 확인한 뒤 Watcher 전용 폴더에 설치합니다. 기존 설치와 시스템 경로는 그대로 둡니다.",
+    "Watcher downloads and verifies the official npm package, then installs a private copy. Existing installations and your system PATH stay unchanged."
+  ],
+  "useTool": ["이 기기의 {tool} 사용", "Use {tool} on this computer"],
+  "trustTool": [
+    "아래 경로가 신뢰하는 도구인지 확인하세요.",
+    "Make sure you trust this program before continuing."
+  ],
+  "browserClaude": [
+    "Claude Code가 브라우저를 열면 Claude 구독 계정으로 로그인하세요. 처음에는 전용 빈 폴더의 신뢰 여부를 물을 수 있습니다.",
+    "When Claude Code opens your browser, sign in with your Claude subscription. You may also be asked to trust an empty folder."
+  ],
+  "browserCodex": [
+    "기존 Codex 로그인을 확인합니다. 승인이 필요하면 기본 브라우저에서 ChatGPT 계정으로 Codex에 로그인하세요.",
+    "Watcher checks your Codex sign-in. If approval is needed, sign in to Codex with ChatGPT in your default browser."
+  ],
+  "localLogin": [
+    "공식 도구가 로그인을 관리합니다. Watcher는 구독 한도와 계정 구분값을 이 기기에 저장합니다.",
+    "The official tool manages sign-in. Watcher stores limits and an account fingerprint locally."
+  ],
+  "noAuto": ["자동 전송은 직접 켜야 합니다.", "Auto-send stays off until you enable it."],
+  "willResume": [
+    "같은 계정의 기존 자동 전송은 한도를 다시 확인한 뒤 재개됩니다. 계정 또는 실행 경로가 바뀌면 꺼집니다.",
+    "Auto-send resumes after verification on the same account. A different account or executable turns it off."
+  ],
+  "providerTerms": ["공식 도구 이용 조건", "Provider terms"],
+  "installConnect": ["설치하고 연결", "Install and connect"],
+  "continueConnect": ["연결 계속하기", "Continue"],
+  "downloading": ["도구 다운로드 중", "Downloading tool"],
+  "verifying": ["무결성 확인 및 설치 중", "Verifying and installing"],
+  "signingIn": ["로그인 확인 중", "Checking sign-in"],
+  "browserWaiting": [
+    "브라우저가 열리면 승인을 완료하고 돌아오세요. 최대 5분간 기다립니다.",
+    "If your browser opens, approve the request and return here within five minutes."
+  ],
+  "checkUsage": ["구독과 사용 한도 확인 중", "Checking subscription and limits"],
+  "cancelConnect": ["연결 취소", "Cancel connection"],
+  "cancelAfterInstall": [
+    "설치가 끝난 도구는 연결을 취소해도 이 기기에 남습니다.",
+    "A completed installation stays on this computer if you cancel the connection."
+  ],
+  "newRuleBlocked": [
+    "대시보드에서 계정을 연결하고 새로고침해 한도와 전송 가능 여부를 확인하세요.",
+    "Connect on the dashboard and refresh your limits to verify eligibility for auto-send."
+  ],
+  "sharedPlan": [
+    "공유 한도 적용 시 Plus는 5시간·주간, Pro는 주간만 집계됩니다. Instant 일반 텍스트 대화는 제외됩니다.",
+    "Where shared limits apply, Plus has five-hour and weekly windows. Pro has a weekly window only. Instant text chats are excluded."
+  ],
+  "onlyFive": [
+    "이 계정에서 확인된 5시간 한도만 감지합니다.",
+    "Only the reported five-hour window is available."
+  ],
+  "timerChecking": ["전송 후 5시간 타이머 확인 중", "Checking for a new five-hour timer after sending"],
+  "timerObserved": [
+    "전송 후 새 5시간 타이머가 확인됐습니다.",
+    "A new five-hour timer appeared after sending."
+  ],
+  "timerAlready": [
+    "전송 전부터 5시간 주기가 진행 중이었습니다.",
+    "The five-hour window was already running before the send."
+  ],
+  "timerUnknown": [
+    "전송은 완료됐지만 새 타이머는 확인되지 않았습니다. 재전송하지 않습니다.",
+    "Message sent. A new timer could not be verified. Watcher will not resend."
+  ],
+  "serviceUsage": ["사용량 확인 방법", "Check usage"],
+  "accountSettings": ["계정 연결", "Account connections"],
+  "connectFirst": ["계정 연결 대기", "Ready to connect"],
+  "finishClaude": [
+    "Claude Code의 첫 설정이 필요합니다. 폴더에서 claude를 열어 설정을 마친 다음 다시 시도하세요.",
+    "Open claude in its folder to finish first-run setup in Claude Code, then try again."
+  ],
+  "revealClaude": ["도구 폴더 보기", "Show tool in folder"],
+  "claudeWeeklyOnly": [
+    "주간 한도만 확인돼 사용량만 표시합니다. 5시간 자동 전송은 사용할 수 없습니다.",
+    "Only a weekly limit is visible. Five-hour auto-send is unavailable."
+  ],
+  "reportedOnly": [
+    "연결 후 제공사가 확인해 준 한도만 여기에 표시됩니다.",
+    "Available windows appear here after the provider confirms them."
+  ]
 }

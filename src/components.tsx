@@ -1,21 +1,21 @@
 import { useLocale } from './i18n'
 import { useEffect, useRef, type ReactNode } from 'react'
-import { AlertCircle, Check, ChevronDown, X, SquareTerminal, type LucideIcon } from 'lucide-react'
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  X,
+  SquareTerminal,
+  MessageSquareText,
+  type LucideIcon,
+} from 'lucide-react'
 import type { Service } from './types'
 
 export function ProviderIcon({ service, size = 40 }: { service: Service; size?: number }) {
   return (
     <span aria-hidden className={'provider-logo ' + service} style={{ width: size, height: size }}>
       {service === 'claude' ? (
-        <svg viewBox="0 0 32 32" width="72%" height="72%" fill="currentColor">
-          {Array.from({ length: 12 }, (_, i) => (
-            <path
-              key={i}
-              d="M14.5 16.4 14.1 2.4Q15.6.9 17.8 2.2L17.1 16.5Z"
-              transform={'rotate(' + (i * 30 + (i % 3) * 2) + ' 16 16)'}
-            />
-          ))}
-        </svg>
+        <MessageSquareText size={size * 0.62} strokeWidth={2.2} />
       ) : (
         <SquareTerminal size={size * 0.62} strokeWidth={2.2} />
       )}
