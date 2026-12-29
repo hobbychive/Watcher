@@ -2,7 +2,8 @@ import { useLocale } from './i18n'
 import {
   Bell,
   AlarmClock,
-  BatteryCharging,
+  Plug,
+  CalendarClock,
   Clock3,
   Download,
   Laptop,
@@ -17,6 +18,13 @@ import {
 import { Header, ProviderIcon, Row, Save, Select, Toggle } from './components'
 import { accounts, names, now, services, type Service, type Settings } from './types'
 import type { FormProps } from './Rules'
+
+const powerLabels = {
+  external: 'powerExternal',
+  battery: 'powerBattery',
+  ups: 'powerUps',
+  unknown: 'powerUnknown',
+} as const
 
 export function Preferences({
   settings,
@@ -34,6 +42,20 @@ export function Preferences({
   const update = data.update
   const wake = data.wake
   const permission = wake.mac && !wake.authorized
+  const wakeEdited = !data.settings.wakeForSend || settings.wakeOnlyOnAc !== data.settings.wakeOnlyOnAc
+  const powerLabel = wake.powerSource && t(powerLabels[wake.powerSource])
+  function wakeSummary() {
+    if (wakeEdited) return t('wakeSave')
+    if (wake.failed) return t('wakeFailed')
+    if (data.settings.paused) return t('wakePaused')
+    if (wake.waitingForAc) {
+      return permission ? t('wakeNeedsPowerAndPermission') : t('wakeNeedsPower')
+    }
+    if (permission) return t('wakePermission')
+    if (!wake.powerSource) return t('powerChecking')
+    if (wake.scheduledAt) return t('wakeScheduled', { time: deadline(wake.scheduledAt, now()) })
+    return t('wakeWaiting')
+  }
   function setPath(s: Service, executable: string) {
     const rule = { ...settings.services[s], executable }
     if (executable !== data.settings.services[s].executable) rule.autoSend = false
@@ -117,40 +139,33 @@ export function Preferences({
           <Toggle
             name={t('wakeForSend')}
             checked={settings.wakeForSend}
-            onChange={enabled =>
-              patch({ wakeForSend: enabled, lidAssist: enabled && settings.lidAssist })
-            }
+            onChange={wakeForSend => patch({ wakeForSend })}
           />
         </Row>
         {settings.wakeForSend && (
           <>
-            {wake.mac && (
-              <Row icon={BatteryCharging} title={t('lidAssist')} hint={t('lidAssistHint')}>
-                <Toggle
-                  name={t('lidAssist')}
-                  checked={settings.lidAssist}
-                  onChange={lidAssist => patch({ lidAssist })}
-                />
-              </Row>
-            )}
             <Row
-              icon={ShieldCheck}
+              icon={Plug}
+              title={t('wakeOnlyOnAc')}
+              hint={t(settings.wakeOnlyOnAc ? 'wakeAcHint' : 'wakeAnyHint')}
+            >
+              <Toggle
+                name={t('wakeOnlyOnAc')}
+                checked={settings.wakeOnlyOnAc}
+                onChange={wakeOnlyOnAc => patch({ wakeOnlyOnAc })}
+              />
+            </Row>
+            <Row
+              icon={CalendarClock}
               title={t('wakeStatus')}
               hint={
-                <span role="status">
-                  {!data.settings.wakeForSend
-                    ? t('wakeSave')
-                    : permission
-                      ? t('wakePermission')
-                      : wake.failed
-                        ? t('wakeFailed')
-                        : data.settings.paused
-                          ? t('wakePaused')
-                          : wake.scheduledAt
-                            ? t('wakeScheduled', { time: deadline(wake.scheduledAt, now()) })
-                            : wake.holding
-                              ? t('wakeHolding')
-                              : t('wakeWaiting')}
+                <span role="status" aria-atomic="true">
+                  {powerLabel && data.settings.wakeForSend && (
+                    <span className="power-source" data-source={wake.powerSource}>
+                      {powerLabel}{' '}
+                    </span>
+                  )}
+                  {wakeSummary()}
                 </span>
               }
             >
@@ -171,7 +186,7 @@ export function Preferences({
                 </button>
               )}
             </Row>
-            {wake.mac && <div className="instructions">{t('hostAdvice')}</div>}
+            <div className="instructions">{t('wakePolicy')}</div>
           </>
         )}
       </section>

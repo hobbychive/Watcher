@@ -81,7 +81,7 @@ export type Settings = {
   usageView: Record<Service, UsageView>
   autoUpdate: boolean
   wakeForSend: boolean
-  lidAssist: boolean
+  wakeOnlyOnAc: boolean
   updateUrl: string
   services: Record<Service, Rule>
 }
@@ -103,7 +103,8 @@ export type Dashboard = {
     mac: boolean
     authorized: boolean
     scheduledAt: number | null
-    holding: boolean
+    powerSource: 'external' | 'battery' | 'ups' | 'unknown' | null
+    waitingForAc: boolean
     failed: boolean
   }
   version: string

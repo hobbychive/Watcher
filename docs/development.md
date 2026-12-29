@@ -31,7 +31,7 @@ A development app can use the same local data directory as a packaged build. Qui
 | `src-tauri/src/desktop/connect/` | User consent, pinned platform packages, verification, private installation, progress and cancellation |
 | `src-tauri/src/cli/login.rs` | Desktop-only Codex login protocol, URL validation and Claude Code native login |
 | `src/Connection.tsx` | Localized connection dialog and explicit installer approval |
-| `src-tauri/src/wake/` | Earliest eligible reset, scoped macOS wake helper, Windows timer and short power requests |
+| `src-tauri/src/wake/` | Eligible resets, external power detection, a scoped macOS wake helper and a Windows timer |
 | `src-tauri/src/delivery.rs` | Shared preflight, delivery and cleanup for both editions |
 | `src-tauri/src/runner.rs` | Optional command-line edition for an always-on host |
 | `src-tauri/src/updates.rs` | HTTPS update checks and user-approved installation |
@@ -70,9 +70,27 @@ A successful turn and a new deadline are separate signals. A previously idle fiv
 
 Each service’s `usageView` setting is separate from its delivery rule. All thresholds use the original used percentage. Only the presentation layer converts this to the amount left. A displayed weekly limit for Claude Code can delay a pending five-hour delivery but does not independently arm one.
 
-The desktop wake planner requests one event for the earliest eligible deadline plus five seconds. Pause, changes to the rule and cleanup failures invalidate that plan. Waking only lets the ordinary polling path run. On macOS the session helper owns one uniquely identified wake. On Windows the timer ends with the process. See [power options](../README.md#sleep-closed-lids-and-shutdown) for acceptance checks and limitations.
+## Power management
 
-Expired sign-ins suspend wake requests until a successful read. When wake support is on, read failures near a deadline can shorten the next interval to 20 seconds for up to three minutes. A read spanning a wall-clock jump or more than a minute is discarded. A successful delivery may keep the host awake briefly for the timer check. The headless runner shares these delivery checks and never starts an installer, browser or power helper.
+The desktop defaults are `wakeForSend: false` and `wakeOnlyOnAc: true`. Serde supplies missing fields on upgrade, ignores the former `lidAssist` value and omits it on the next state write. Power preferences live outside the service rules, so editing them preserves active rules, baselines, pending resets and in-flight claims. The headless runner has no power helper.
+
+The desktop loop reconciles the earliest eligible selected reset plus five seconds roughly every four seconds while running, and on settings or reading changes. It samples the supply before comparing deadlines, even when the next reset has not changed. Past resets, blocked jobs and timer observations can shorten an ordinary read interval but cannot arm another wake by themselves.
+
+- macOS uses [IOKit power sources](https://developer.apple.com/documentation/iokit/iopowersources_h). `IOPSCopyPowerSourcesInfo` and `IOPSGetProvidingPowerSourceType` supply AC, battery or UPS. Null or unrecognized results are unknown. The temporary helper owns one uniquely named wake. Cancelling the wake leaves the current approval usable until scheduling is disabled or Watcher quits.
+- Windows reads [`GetSystemPowerStatus`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getsystempowerstatus). Only an online [`ACLineStatus`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-system_power_status) confirms external power, including on a desktop without a battery. An offline value, failed call or unknown value blocks AC-only scheduling. The [absolute one-shot timer](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-setwaitabletimer) belongs to this process.
+- On battery, UPS or an unknown supply, the default policy withdraws the current alarm. Reconnecting recomputes the next qualifying time. Switching off the external-power option bypasses that condition. Pause, disabled rules, lost authentication, changes of account, cleanup problems and exit still take precedence. While suspended the process may miss an unplug until resume.
+
+There is no sleep assertion, forced sleep, display wake request or simulated system input. A wake only gives normal monitoring a chance to run. The app discards readings older than a minute or spanning a backward clock change. While awake it can retry reads near a reset at roughly 20-second intervals for up to three minutes and briefly check for a new timer after a successful delivery. Resuming always requires fresh quota and authentication checks. Only an unclaimed, unexpired reset can result in delivery.
+
+### Verification without changing power settings
+
+`npm test` uses a recording scheduler, temporary SQLite databases, simulated CLIs, browser fixtures and an unprivileged substitute for the macOS scheduling command. The suite checks cancellation, failed cancellation, replugging, unknown sources, legacy settings, manual resume on battery, account changes, expiry, deduplication and the absence of extra alarms for follow-up work. The following optional check only reads the current Mac's power source. It does not authorize or schedule a wake.
+
+```sh
+cargo test --manifest-path src-tauri/Cargo.toml --locked --lib read_macos_power_source_without_authorizing_or_scheduling -- --ignored --nocapture
+```
+
+On a designated test device with an eligible rule, compare the [wake status and OS schedule](../README.md#sleep-closed-lids-and-shutdown) before unplugging, while on battery and after reconnecting. Keep other applications’ timers in place. Check a locked screen separately from sleep and a closed MacBook with and without an external display. Test S3, S4 and Modern Standby only where supported. Verify that the device can sleep normally during a check and that returning to work never causes Watcher to put it back to sleep. Live sleep, physical unplugging, real wake requests and Windows runtime behavior remain hardware checks.
 
 ## Connection checks and pinned packages
 
@@ -128,16 +146,16 @@ Build one target at a time in a checkout because each build regenerates the shar
 
 The macOS CLI can also cross-build the Windows package with `npm run release -- x86_64-pc-windows-gnullvm nsis`. This requires the Rust target, LLVM-MinGW for the host architecture and NSIS. Point `LLVM_MINGW_HOME` and `NSIS_HOME` at their installation roots. The helper stages the matching x64 WebView2 loader, LLVM unwind runtime and license. Check the installer on Windows before relying on a cross-build.
 
-Stage the universal DMG, `Watcher.app.tar.gz`, its `.sig`, `Watcher_<version>_x64-setup.exe` and its `.sig` under `artifacts/`. Use `Watcher_<version>_universal.dmg` for the DMG filename. Run `npm run manifest`. It checks the signed bytes, filenames and version before creating `latest.json` and `SHA256SUMS`. For another project, use `npm run manifest -- artifacts https://your-host.example/releases/v1.1.1/` and set `WATCHER_PUBLIC_KEY_PATH` to your public key path.
+Stage the universal DMG, `Watcher.app.tar.gz`, its `.sig`, `Watcher_<version>_x64-setup.exe` and its `.sig` under `artifacts/`. Use `Watcher_<version>_universal.dmg` for the DMG filename. Run `npm run manifest`. It checks the signed bytes, filenames and version before creating `latest.json` and `SHA256SUMS`. For another project, use `npm run manifest -- artifacts https://your-host.example/releases/v1.1.2/` and set `WATCHER_PUBLIC_KEY_PATH` to your public key path.
 
 ```sh
 cd artifacts
 shasum -a 256 -c SHA256SUMS
 cd ..
-cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_release -- release/watcher.pub artifacts/Watcher.app.tar.gz artifacts/Watcher_1.1.1_x64-setup.exe
+cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_release -- release/watcher.pub artifacts/Watcher.app.tar.gz artifacts/Watcher_1.1.2_x64-setup.exe
 ```
 
-The [Tauri updater](https://v2.tauri.app/plugin/updater/) checks the signature and signed version before installation. Apple distribution signing, notarization and Windows Authenticode require separate platform credentials. Watcher 1.1.1 uses an ad hoc macOS signature and has no Authenticode certificate.
+The [Tauri updater](https://v2.tauri.app/plugin/updater/) checks the signature and signed version before installation. Apple distribution signing, notarization and Windows Authenticode require separate platform credentials. Watcher 1.1.2 uses an ad hoc macOS signature and has no Authenticode certificate.
 
 ### Check the update path
 

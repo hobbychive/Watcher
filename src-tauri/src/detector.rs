@@ -2,6 +2,9 @@
 use crate::model::{Period, Reading, Rule, Sample, Service, Status, Window};
 use serde::{Deserialize, Serialize};
 
+/// Give the provider a moment to make the reset visible.
+pub const RESET_DELAY: i64 = 5;
+
 /// Upper bound on the next wake requested from the OS.
 #[cfg(feature = "desktop")]
 const MAX_WAKE_AHEAD: i64 = 7 * 24 * 3600;
@@ -33,24 +36,30 @@ pub struct Changes {
 }
 
 impl Tracker {
-    /// Forecast a read, never a delivery. Use armed baselines, not a display
-    /// sample left over from before the rule, account or pause changed.
     #[cfg(feature = "desktop")]
-    pub fn wake_deadline(&self, rule: &Rule, at: i64) -> Option<i64> {
+    fn monitored_sample(&self, rule: &Rule) -> Option<&Sample> {
         if !rule.monitor
             || !rule.auto_send
+            || self.account.is_none()
             || self.status.needs_trust
             || self.status.connection.is_some()
         {
             return None;
         }
-        let sample = self.status.sample.as_ref()?;
-        if sample.available.is_none() && !self.status.pending {
-            return None;
-        }
+        self.status.sample.as_ref()
+    }
+
+    #[cfg(feature = "desktop")]
+    fn selected_deadlines<'a>(
+        &'a self,
+        rule: &'a Rule,
+        sample: &'a Sample,
+        at: i64,
+    ) -> impl Iterator<Item = i64> + 'a {
+        // Disarming a rule clears its anchors even when an old sample is displayed.
         self.anchors
             .iter()
-            .filter(|w| {
+            .filter(move |w| {
                 rule.selected(w.period)
                     && w.used > 0
                     && (!rule.exhausted_only || w.used == 100)
@@ -60,26 +69,19 @@ impl Tracker {
                                 || (s.resets_at.is_none() && w.resets_at.is_some_and(|d| at >= d)))
                     })
             })
-            // A pending reset can still be blocked by an unselected limit.
-            .chain(sample.windows.iter().filter(|w| {
-                w.used == 100
-                    && w.resets_at.is_some_and(|deadline| {
-                        self.waiting.iter().any(|event| {
-                            let expires = event.at.saturating_add(event.period.seconds());
-                            at < expires && deadline.saturating_add(5) < expires
-                        })
-                    })
-            }))
             .filter_map(|w| w.resets_at)
-            // The provider may have confirmed the reset just before the
-            // connection dropped during the final read, before any prompt.
-            .chain(
-                self.waiting
-                    .iter()
-                    .filter(|_| self.status.error.is_some())
-                    .map(|w| w.at),
-            )
-            .filter(|t| *t > at.saturating_sub(180) && *t <= at.saturating_add(MAX_WAKE_AHEAD))
+    }
+
+    /// Only the next selected, still-upcoming wake can arm an OS timer.
+    /// A pending job, unselected limit or post-send check never adds one.
+    #[cfg(feature = "desktop")]
+    pub fn wake_deadline(&self, rule: &Rule, at: i64) -> Option<i64> {
+        let sample = self.monitored_sample(rule)?;
+        sample.available?;
+        self.selected_deadlines(rule, sample, at)
+            .filter(|t| {
+                t.saturating_add(RESET_DELAY) > at && *t <= at.saturating_add(MAX_WAKE_AHEAD)
+            })
             .min()
     }
 
@@ -111,12 +113,48 @@ impl Tracker {
     }
     #[cfg(feature = "desktop")]
     pub fn shorten_wake_retry(&mut self, rule: &Rule, at: i64) {
-        if let Some(reset) = self.wake_deadline(rule, at) {
-            let soon = if reset > at {
-                reset.saturating_add(5)
-            } else {
-                at.saturating_add(20)
-            };
+        // Read retries only run while awake. They may check a previously
+        // blocked reset, but must never feed back into the OS wake planner.
+        let Some(sample) = self.monitored_sample(rule) else {
+            return;
+        };
+        if sample.available.is_none() && !self.status.pending {
+            return;
+        }
+        let next_read = self
+            .selected_deadlines(rule, sample, at)
+            .chain(
+                sample
+                    .windows
+                    .iter()
+                    .filter(|w| {
+                        w.used == 100
+                            && w.resets_at.is_some_and(|deadline| {
+                                self.waiting.iter().any(|event| {
+                                    let expires = event.at.saturating_add(event.period.seconds());
+                                    at < expires && deadline.saturating_add(RESET_DELAY) < expires
+                                })
+                            })
+                    })
+                    .filter_map(|w| w.resets_at),
+            )
+            .chain(
+                self.waiting
+                    .iter()
+                    .filter(|_| self.status.error.is_some())
+                    .map(|r| r.at),
+            )
+            .filter(|t| *t > at.saturating_sub(180) && *t <= at.saturating_add(MAX_WAKE_AHEAD))
+            .map(|reset| {
+                let due = reset.saturating_add(RESET_DELAY);
+                if due > at {
+                    due
+                } else {
+                    at.saturating_add(20).min(reset.saturating_add(180))
+                }
+            })
+            .min();
+        if let Some(soon) = next_read {
             self.status.next_check = Some(self.status.next_check.unwrap_or(soon).min(soon));
         }
     }
@@ -205,7 +243,7 @@ impl Tracker {
             .iter()
             .filter_map(|w| w.resets_at)
             .filter(|t| *t >= now)
-            .map(|t| t + 5)
+            .filter_map(|t| t.checked_add(RESET_DELAY))
             .min()
             .unwrap_or(now + interval);
         self.status.next_check = Some((now + interval).min(next));

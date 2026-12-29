@@ -1,7 +1,7 @@
 {
   "name": "watcher",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.1.2",
   "type": "module",
   "description": "A tray monitor for subscription usage windows in Claude Code and Codex",
   "scripts": {

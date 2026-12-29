@@ -2,7 +2,7 @@
 
 [Watcher](../README.md) · [한국어](connections.ko.md) · [Data and cleanup](privacy.md)
 
-**Watcher 1.1.1 · reviewed 29 December 2026.** Guided setup is experimental and uses the official local client. Watcher has no web automation, password field or cookie import.
+**Watcher 1.1.2 · reviewed 29 December 2026.** Guided setup is experimental and uses the official local client. Watcher has no web automation, password field or cookie import.
 
 ![Dashboard showing both connection options with auto-send off, using simulated data](images/connect.png)
 
@@ -35,7 +35,7 @@ If Codex works and Claude still asks you to connect, leave Codex as it is. Claud
 3. For **CC-TRUST**, review **Connect folder**. Approve only the empty folder shown in Watcher. If the path is unexpected or the folder contains files, stop. Do not delete files to make this check pass.
 4. Compare the limits with Claude’s Usage page. Leave auto-send off until the account and available limits are clear.
 
-On **v1.1.0**, you can open the same interactive Claude Code client once, finish its prompts, exit without sending a message, and refresh Watcher. Update to v1.1.1 for the macOS login fix.
+On **v1.1.0**, you can open the same interactive Claude Code client once, finish its prompts, exit without sending a message, and refresh Watcher. Watcher v1.1.1 and later include the macOS login fix.
 
 | Code on the Claude card | What to check |
 | --- | --- |
@@ -45,7 +45,7 @@ On **v1.1.0**, you can open the same interactive Claude Code client once, finish
 | `CC-USAGE_MENU`, `CC-USAGE_FORMAT`, `CC-CACHED` | Check the client version and the built-in usage screen. A changed menu or stale reading can prevent verification. |
 | `CC-START`, `CC-READ`, `CC-TIMEOUT` | Check the selected executable and network, then refresh. |
 
-To report a problem, click the code to copy a line such as `Watcher 1.1.1 · macOS · Claude Code · CC-SETUP`. Share only that line. Keep account details, terminal output, logs and login URLs private.
+To report a problem, click the code to copy a line such as `Watcher 1.1.2 · macOS · Claude Code · CC-SETUP`. Share only that line. Keep account details, terminal output, logs and login URLs private.
 
 ## Why the official tools are needed
 
@@ -82,7 +82,8 @@ The user signs in to [Claude Code itself](https://code.claude.com/docs/en/authen
 2. Cancel before download and verify no tool was installed. Retry and check the publisher, displayed version and package size. Sign in only in the official browser flow. Close the browser, restart Watcher and refresh. Compare the window names, percentages and reset times with the service. With an existing CLI, confirm that the path and sign-in remain unchanged.
 3. Observe a used window across a real deadline without sending. Verify a fresh decrease and exactly one reset event. On a weekly-only plan, verify that no synthetic five-hour timer appears. Check that declining approval or losing authentication does not open a browser during background checks.
 4. **Only if you accept actual subscription usage**, enable a single send with success recording, a short plain-text message and a known used window before its next reset. Avoid other requests from this account. Compare the pre-send timer, the single success event and subsequent timer independently. Look for the first follow-up after about 15 seconds and additional checks roughly every 30 seconds for about 90 seconds. A new timer only establishes sequence. Keep any account identifiers, OAuth URLs and messages out of test reports.
-5. With permission to interrupt the device, repeat the [power checks](../README.md#sleep-closed-lids-and-shutdown) separately for display lock, sleep, MacBook with and without external power and display, and each Windows power state the device supports. Record the scheduled time, actual resume time, network availability and first fresh read. A powered-off Windows session is out of scope. If the laptop cannot run, use [one always-on sender](runner.md).
-6. For a delayed network, keep the network disconnected through the deadline and restore it within the period. For expired authentication, reconnect explicitly. The same account can recover an unexpired event. Another account must turn the rule off. Restart after any ambiguous delivery and verify that it never repeats. If a timer or authorization is missing, inspect the reported reason and avoid sending extra probes.
+5. Check the [power conditions](../README.md#sleep-closed-lids-and-shutdown) first. With external power required, confirm that unplugging while awake withdraws only Watcher’s wake. Reconnecting should recalculate the next eligible time. A manual resume on battery should still check usage. Disconnecting during sleep can leave an existing alarm in place.
+6. With permission to interrupt a test device, distinguish screen lock, Mac sleep, a closed MacBook with and without a powered display, and supported Windows standby or hibernation states. Record the requested time, actual resume time, network availability and first fresh reading. Sleep can interrupt a read or send. A powered-off Windows session is out of scope. If the laptop cannot run, use [one always-on sender](runner.md).
+7. For a delayed network, keep the network disconnected through the deadline and restore it within the period. For expired authentication, reconnect explicitly. The same account can recover an unexpired event. Another account must turn the rule off. Restart after any ambiguous delivery and verify that it never repeats. If a timer or authorization is missing, inspect the reported reason and avoid sending extra probes.
 
 For reproducible commands and package fixtures, see [Development](development.md).

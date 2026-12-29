@@ -215,22 +215,39 @@
   "launchEnabled": ["자동 시작을 켰습니다.", "Start at login enabled."],
   "launchDisabled": ["자동 시작을 껐습니다.", "Start at login disabled."],
   "sleepHeading": ["잠자기와 자동 전송", "Sleep and auto-send"],
-  "wakeForSend": ["한도 초기화 시 깨우기", "Wake for auto-send"],
+  "wakeForSend": ["한도 초기화 시 컴퓨터 깨우기", "Wake computer when a limit resets"],
   "wakeMac": [
-    "자동 전송할 한도가 풀릴 때 Mac을 깨우도록 요청합니다. 덮개가 닫혀 있으면 macOS가 깨우기나 네트워크 연결을 제한할 수 있습니다.",
-    "Request a wake when an auto-send limit resets. macOS can restrict wake or connectivity when the lid is closed."
+    "자동 전송할 한도가 초기화된 약 5초 뒤에 한 번 깨우도록 요청합니다. 덮개가 닫혀 있으면 Mac이 깨어나지 않을 수 있습니다.",
+    "Request one wake about 5 seconds after an eligible reset. A MacBook with its lid closed may stay asleep."
   ],
   "wakeWindows": [
-    "절전 또는 최대 절전 중에 깨우기 타이머를 요청합니다. 전원이 꺼져 있거나 빠른 시작으로 종료한 PC에서는 다음 로그인 후 확인합니다.",
-    "Request a wake timer for sleep or hibernation. After shutdown, including Fast Startup, checks resume when Watcher runs after sign-in."
+    "절전 또는 최대 절전 중에 자동 전송할 한도가 초기화되면 한 번 깨우도록 요청합니다. 빠른 시작을 포함한 종료 후에는 다음 로그인 때 앱이 실행돼야 합니다.",
+    "Request a single wake from sleep or hibernation for an eligible reset. After shutdown, including Fast Startup, Watcher must run again after sign-in."
   ],
-  "lidAssist": ["덮개 닫힘 보조", "Closed-lid assist"],
-  "lidAssistHint": [
-    "전원 연결 시 초기화 전 최대 5시간 동안 Mac이 깨어 있도록 요청합니다. 덮개를 닫으면 여전히 잠들 수 있습니다. 발열에 주의하고 가방에 넣기 전에는 끄세요.",
-    "On AC power, request up to five hours of awake time before a reset. Closing the lid can still put the Mac to sleep. Use a ventilated desk and turn this off before packing the Mac."
+  "wakeOnlyOnAc": ["전원 어댑터 연결 시에만 깨우기", "Wake only on external power"],
+  "wakeAcHint": [
+    "외부 전원을 확인할 수 없으면 예약을 보류합니다. 잠든 뒤 전원을 분리하면 이전 예약이 남을 수 있습니다.",
+    "Scheduling pauses unless external power is confirmed. Unplugging during sleep may leave an existing wake in place."
+  ],
+  "wakeAnyHint": [
+    "배터리 사용 중이거나 전원 상태를 알 수 없어도 깨우기를 요청합니다.",
+    "Watcher can request a wake on battery or when the power source is unknown."
+  ],
+  "powerExternal": ["외부 전원 연결됨", "External power"],
+  "powerBattery": ["배터리 사용 중", "On battery"],
+  "powerUps": ["UPS 사용 중", "On UPS"],
+  "powerUnknown": ["전원 확인 불가", "Power source unknown"],
+  "powerChecking": ["전원 상태를 확인하고 있습니다.", "Checking the power source."],
+  "wakeNeedsPower": [
+    "예약 보류 중입니다. 외부 전원이 확인되면 다음 예약을 계산합니다.",
+    "Scheduling is paused. Watcher will check the next reset when external power returns."
+  ],
+  "wakeNeedsPowerAndPermission": [
+    "예약하려면 외부 전원 연결과 이번 실행 승인이 필요합니다.",
+    "Scheduling needs external power and permission for this session."
   ],
   "wakeStatus": ["깨우기 예약", "Wake schedule"],
-  "wakeSave": ["변경사항을 먼저 저장하세요.", "Save changes to activate scheduling."],
+  "wakeSave": ["변경사항을 먼저 저장하세요.", "Save changes to apply the wake settings."],
   "wakePermission": [
     "Mac 예약은 Watcher를 실행할 때마다 한 번 승인해야 합니다.",
     "Allow scheduling once each time you start Watcher."
@@ -243,10 +260,9 @@
     "다음 깨우기 요청 · {time} · 실제 실행은 전원 정책에 따라 달라집니다.",
     "Wake requested for {time}. Your power policy determines whether it runs."
   ],
-  "wakeHolding": ["잠시 절전 방지를 요청했습니다.", "A short stay-awake request is active."],
   "wakeFailed": [
-    "예약하지 못했습니다. 전원 설정을 확인하세요. 깨어나면 다시 조회합니다.",
-    "The wake request failed. Check power settings. Monitoring continues on resume."
+    "깨우기 예약 변경을 확인할 수 없습니다. 기존 예약이 남아 있을 수 있습니다. 깨어나면 다시 조회합니다.",
+    "The wake request failed. An earlier wake may remain scheduled. Monitoring continues on resume."
   ],
   "wakePaused": [
     "감시가 일시 정지되어 예약을 취소했습니다.",
@@ -259,9 +275,9 @@
     "macOS will ask for administrator approval. A temporary helper manages only Watcher’s one-time wake requests. It exits when you switch this off or quit. It receives no messages or sign-in data."
   ],
   "authorizeAction": ["관리자 승인 요청", "Request approval"],
-  "hostAdvice": [
-    "덮개를 닫으면 잠드는 MacBook이라면 README의 상시 가동 기기 설정을 참고하세요. 같은 계정에서는 한 기기만 자동 전송을 켜세요.",
-    "If closing the lid puts your MacBook to sleep, see the always-on host option in the README. Use one sender per account."
+  "wakePolicy": [
+    "이미 깨어 있거나 직접 깨우면 배터리에서도 전송 조건을 확인합니다. Watcher는 절전을 막거나 강제로 재우지 않습니다.",
+    "While awake or after a manual wake, Watcher checks whether it can send even on battery. It never blocks or forces sleep."
   ],
   "notifications": ["시스템 알림", "System notifications"],
   "notificationHint": [

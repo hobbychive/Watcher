@@ -39,22 +39,24 @@ Watcher runs in the macOS menu bar or Windows system tray. It uses the official 
 
 ## Downloads
 
-### [Watcher v1.1.1](https://github.com/hobbychive/Watcher/releases/tag/v1.1.1)
+### [Watcher v1.1.2](https://github.com/hobbychive/Watcher/releases/tag/v1.1.2)
 
-This update fixes a case where Watcher on macOS missed an existing Claude Code sign-in. If Codex connects and Claude still needs attention, follow the [Claude first-run guide](docs/connections.md#claude-first-run). Guided setup is experimental. Wake scheduling and auto-send are optional and start off.
+Watcher now schedules [optional wakes](#sleep-closed-lids-and-shutdown) on external power by default, including after an upgrade. It lets the computer sleep at any time. If the computer is already awake on battery, eligible messages can still go out. Your existing wake and auto-send choices are preserved.
+
+Wake scheduling and auto-send start off on new installations. Guided setup is experimental. See the [Claude first-run guide](docs/connections.md#claude-first-run) if you need help connecting.
 
 Already using Watcher? Choose **Settings → Updates → Check for updates**. The check leaves the app running. Only **Install and restart** applies the update.
 
 | Platform | Package | Verification |
 | --- | --- | --- |
-| macOS 12+ · Apple Silicon and Intel | [Universal DMG](https://github.com/hobbychive/Watcher/releases/download/v1.1.1/Watcher_1.1.1_universal.dmg) | Universal package and local signature verified. |
-| Windows 10/11 · x64 | [Windows installer](https://github.com/hobbychive/Watcher/releases/download/v1.1.1/Watcher_1.1.1_x64-setup.exe) | Cross-built on macOS. Package and imports checked. Awaiting a Windows runtime test. |
+| macOS 12+ · Apple Silicon and Intel | [Universal DMG](https://github.com/hobbychive/Watcher/releases/download/v1.1.2/Watcher_1.1.2_universal.dmg) | Universal package and local signature verified. |
+| Windows 10/11 · x64 | [Windows installer](https://github.com/hobbychive/Watcher/releases/download/v1.1.2/Watcher_1.1.2_x64-setup.exe) | Cross-built on macOS. Package and imports checked. Awaiting a Windows runtime test. |
 
 ### Installing the Mac app for the first time
 
 Watcher has a local ad hoc signature. It has no Apple Developer ID signature or Apple notarization. Gatekeeper may block the first launch.
 
-1. Download the DMG and `SHA256SUMS` from the **same version** of [hobbychive/Watcher on GitHub Releases](https://github.com/hobbychive/Watcher/releases). Find the line for your DMG in the [v1.1.1 checksum file](https://github.com/hobbychive/Watcher/releases/download/v1.1.1/SHA256SUMS) or the equivalent file for your version.
+1. Download the DMG and `SHA256SUMS` from the **same version** of [hobbychive/Watcher on GitHub Releases](https://github.com/hobbychive/Watcher/releases). Find the line for your DMG in the [v1.1.2 checksum file](https://github.com/hobbychive/Watcher/releases/download/v1.1.2/SHA256SUMS) or the equivalent file for your version.
 2. Compare all 64 hexadecimal characters with the SHA-256 of your download. In the Mac **Shortcuts** app, create a shortcut with **Select File → Generate Hash** (choose **SHA256**) **→ Show Result**, run it and select the DMG. If you prefer Terminal, type `shasum -a 256` followed by a space, drag the DMG into the window and press Return. Stop if the source or checksum does not match.
 3. Open the verified DMG, drag **Watcher.app** into **Applications**, then eject the disk image. Open Watcher from **Applications** once before enabling **Start at login**.
 4. If macOS says it cannot verify the developer or check for malware, dismiss the warning. Only if you trust this copy, go to **System Settings → Privacy & Security → Security** and click **Open Anyway** beside Watcher. Authenticate if requested, check the app name again and confirm **Open**. The button appears after a blocked launch. A managed Mac may prohibit exceptions.
@@ -119,36 +121,46 @@ Watcher starts a new, non-persistent conversation through [`claude -p`](https://
 
 ## Sleep, closed lids and shutdown
 
-Watcher can request a wake from supported sleep states. **A shut-down Windows PC cannot send.** Watcher leaves shutdown, boot and sign-in settings alone.
-
-| Device state | What happens with wake support enabled |
-| --- | --- |
-| Locked screen or display off, computer awake | Watcher continues checking while you stay signed in. |
-| Mac asleep, lid open | With approval, Watcher requests a one-time wake for the next eligible reset. |
-| MacBook closed on a desk | The most reliable local setup is [Apple’s closed-display configuration](https://support.apple.com/en-us/102501) with power, external display, keyboard and mouse. **Closed-lid assist** can request awake time on AC. macOS can still suspend the app or network, especially without a display. |
-| MacBook closed without a display or on battery | Lid assist uses an AC-only request. macOS can keep the Mac asleep or cut connectivity. Expect the next check on resume if the wake does not run. |
-| Windows sleep (S3) | Watcher requests a [wake timer](https://learn.microsoft.com/en-us/windows/win32/power/system-wake-up-events). Firmware and the active power plan, including battery policy, determine whether it fires. |
-| Windows hibernation (S4) | A wake requires hardware and policy support for restoring the hibernated user session. The app can run once that session and its network are restored. |
-| Windows [Modern Standby (S0 low-power idle)](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/integrating-apps-with-modern-standby) | Windows can suspend desktop applications and network traffic. A timer on the dashboard does not guarantee execution during standby. |
-| Windows shutdown, including Fast Startup, or sign-out | [Shutdown ends the user session](https://learn.microsoft.com/en-us/windows/win32/power/system-power-states). The local app and timer stop. Enable **Start at login** to check after you next sign in. |
-
-If your MacBook stays asleep with the lid closed, you can optionally run the [same delivery engine on an always-on host](docs/runner.md). Sign in to the CLI on that host and disable auto-send on the MacBook. Use one sender per account as machines do not share delivery history.
+**Wake computer when a limit resets** is off by default. Turn it on to request one wake about five seconds after the next eligible reset. **Wake only on external power** is on by default. It controls scheduled wakes only. If the computer is already awake or you wake it yourself, Watcher can check and send on battery.
 
 ### Set up a local wake
 
-1. Configure **Auto-send** first. Leave Watcher running in the menu bar or tray.
-2. Open **Settings → Sleep and auto-send → Wake for auto-send**, then **Save changes**. This setting is off by default. It never enables a message rule.
-3. **macOS** — Click **Allow this session** and approve the macOS administrator prompt. Repeat after each app launch, including login and updates. A temporary helper schedules only a one-time `wake` using the [macOS power scheduler](https://developer.apple.com/documentation/iokit/1557076-iopmschedulepowerevent). It exits when you turn the feature off or quit Watcher. For a plugged-in MacBook, **Closed-lid assist** requests that macOS stay awake for up to five hours before each eligible reset. This can increase heat and power use. Use a ventilated desk and turn it off before putting the laptop in a bag.
-4. **Windows** — Keep the user session signed in. Check “Allow wake timers” in advanced power options if available. In an elevated terminal, [`powercfg /a`, `powercfg /waketimers` and `powercfg /lastwake`](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options) show available sleep states, pending timers and the last wake source.
-5. Look for **Wake requested for** in Settings. On macOS, `pmset -g sched` lists entries named `app.hobbychive.watcher.*`. An eligible window needs prior usage and a known reset time. **Only after reaching 100%** also affects scheduling. Pausing or turning off the rule removes its wake request.
+1. Configure **Auto-send** and leave Watcher running in the menu bar or tray. Enabling a wake does not enable sending.
+2. Open **Settings → Sleep and auto-send**, enable **Wake computer when a limit resets**, choose the power condition and select **Save changes**.
+3. On **macOS**, choose **Allow this session** and approve the administrator prompt. Repeat after each launch, including login and updates. A temporary helper manages only Watcher’s one-time [wake request](https://developer.apple.com/documentation/iokit/1557076-iopmschedulepowerevent). Turning off scheduling or quitting ends the helper.
+4. On **Windows**, stay signed in. Hardware and power policy must support [wake timers](https://learn.microsoft.com/en-us/windows/win32/power/system-wake-up-events). Watcher does not change these settings.
+5. Check **Wake schedule** for the power source and requested time. The selected window needs prior usage and a known deadline. **Only after reaching 100%** also applies. Pausing monitoring, disabling the relevant rule, losing authentication or quitting removes that wake. Other apps’ timers stay intact.
 
-Watcher aims for five seconds after the reported reset. The OS decides whether to wake. A wake can light up the display. Watcher verifies the account, lower usage and availability before sending. If the network is slow, it can retry the **read** every 20 seconds for up to three minutes after the reset. A successful send with a previously idle timer can keep the computer awake for up to another 90 seconds for the follow-up check. Watcher then releases its temporary power requests and leaves sleep timing to the OS. It never forces the computer back to sleep.
+Upgrading keeps your wake choice, rules and other preferences. If the external-power option is missing, it defaults to on. The previous closed-lid setting has no effect.
 
-If a wake fails, the next launch or resume checks again. A newly observed reset can qualify only within its own period, so a five-hour reset missed by five hours or more is skipped. Watcher never replays a backlog or retries an uncertain send. A first message sent at 11 AM cannot start the clock retroactively at 9 AM.
+### How external power affects scheduling
 
-After initial approval you can close the browser. Background checks and sends use the official tool’s local session. An expired sign-in stops wake requests for that service. If the credential store is locked, unlock the computer and refresh. Use **Sign in again** if needed. Watcher never opens a login page on wake. A same-account recovery still requires fresh limits and an unexpired event. Changing the account or executable turns off that rule. A pending five-hour event expires after five hours and a weekly event after one week.
+| What the OS reports | With the external-power option on |
+| --- | --- |
+| External power, including a plugged-in desktop or a full battery | Watcher schedules the next eligible reset. It uses the power source, independent of battery percentage and charging activity. |
+| Battery, UPS power reported by macOS, or unknown source | Watcher requests cancellation of its own pending wake and shows the reason. When external power returns it calculates the next eligible time again. |
+| Charger removed during sleep | Watcher may be suspended and unable to cancel immediately. A previously scheduled wake can still occur. |
 
-Automated tests cover scheduling, cancellation, recovery and duplicate prevention. Physical closed-lid wake and Windows sleep transitions still need hardware testing. The macOS app is ad hoc signed and unnotarized. The Windows installer is cross-built and unsigned.
+Turn off **Wake only on external power** to allow requests on battery or when power status is unknown. The OS can still decline them. To inspect requests, look for `app.hobbychive.watcher.*` in `pmset -g sched` on Mac. On Windows, [`powercfg /a`, `/waketimers` and `/lastwake`](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options) show supported states, pending timers and the last wake source.
+
+### What happens while you are away
+
+| Device state | Expected behavior |
+| --- | --- |
+| Screen locked or off, computer awake | Checks continue while signed in. A locked credential store can require you to unlock and refresh. |
+| Mac asleep, lid open | With session approval, macOS decides whether the requested wake runs. |
+| MacBook with lid closed | For [Apple’s closed-display setup](https://support.apple.com/en-us/102501), connect power, an external display, keyboard and mouse. macOS can keep the Mac asleep or limit networking, especially without an external display. |
+| Windows sleep (S3) or hibernation (S4) | The timer can request a wake if supported. The user session and network must be restored to send. |
+| Windows [Modern Standby](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/integrating-apps-with-modern-standby) | Windows can suspend desktop apps and networking. A timer does not guarantee that Watcher runs. |
+| Windows shutdown, including Fast Startup, or sign-out | [The user session ends](https://learn.microsoft.com/en-us/windows/win32/power/system-power-states). The app and timer stop. **Start at login** lets Watcher check after the next sign-in. |
+
+**Watcher never blocks or forces sleep.** It does not request display activation, unlock the session, simulate user input or change system power settings. The OS may light the screen when waking. Watcher finishes each check or send and leaves sleep timing to the OS. The computer can sleep again during a check or stay awake because of user activity or other apps.
+
+On resume, Watcher checks the account, actual drop in usage and available capacity. After a network delay it can retry **reads** about every 20 seconds for up to three minutes after a reset. It can also check for a new five-hour timer after a successful send. Both run only while awake. Watcher never schedules another wake just to retry the same event, check an unselected limit or observe a timer.
+
+An expired sign-in requires a successful recheck. Watcher never opens a login page on wake. An account or executable change disables that rule. Pending events expire after their own period, five hours or one week. Watcher never replays a backlog or repeats a send with an uncertain result. A first request at 11 AM cannot start the clock retroactively at 9 AM.
+
+For a laptop that stays asleep, use [one always-on sender](docs/runner.md) and disable auto-send on the laptop. Each device keeps its own delivery history. [Verification and limits](docs/development.md#power-management) distinguish simulated transitions from hardware checks.
 
 ## Privacy and cleanup
 

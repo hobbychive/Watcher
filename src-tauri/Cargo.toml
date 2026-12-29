@@ -1,6 +1,6 @@
 [package]
 name = "watcher"
-version = "1.1.1"
+version = "1.1.2"
 description = "A tray monitor for Claude Code and Codex subscription usage"
 license = "MIT"
 repository = "https://github.com/hobbychive/Watcher"
@@ -13,7 +13,7 @@ default = ["desktop"]
 desktop = [
     "dep:tauri-build", "dep:tauri", "dep:muda", "dep:tauri-plugin-autostart",
     "dep:tauri-plugin-updater", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-notification",
-    "dep:objc2", "dep:objc2-foundation", "dep:objc2-app-kit", "dep:windows-sys",
+    "dep:core-foundation", "dep:objc2", "dep:objc2-foundation", "dep:objc2-app-kit", "dep:windows-sys",
     "dep:reqwest", "dep:rustls", "dep:flate2", "dep:tar",
 ]
 
@@ -50,6 +50,7 @@ same-file = "1"
 sys-locale = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = { version = "0.10", optional = true }
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { optional = true, version = "0.3", default-features = false, features = ["std", "NSAttributedString", "NSFont", "NSParagraphStyle", "NSStringDrawing", "NSText", "NSWorkspace", "objc2-core-foundation"] }
 objc2-foundation = { optional = true, version = "0.3", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSDictionary", "NSString", "NSURL"] }

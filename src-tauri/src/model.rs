@@ -142,7 +142,9 @@ pub struct Settings {
     pub language: crate::i18n::Language,
     pub auto_update: bool,
     pub wake_for_send: bool,
-    pub lid_assist: bool,
+    // Only affects OS wake requests. Serde ignores the obsolete lidAssist
+    // field and applies this default to all pre-existing installations.
+    pub wake_only_on_ac: bool,
     pub update_url: String,
     pub services: Pair<Rule>,
 }
@@ -159,7 +161,7 @@ impl Default for Settings {
             language: Default::default(),
             auto_update: false,
             wake_for_send: false,
-            lid_assist: false,
+            wake_only_on_ac: true,
             update_url: String::new(),
             services,
         }

@@ -55,13 +55,6 @@ fn claude_issue(error: &Failure) -> ClaudeIssue {
 }
 
 impl Engine {
-    #[cfg(feature = "desktop")]
-    pub fn checking_timer(&self, service: Service, at: i64) -> bool {
-        self.observations.get(service).is_some_and(|(sent, phase)| {
-            phase == TimerObservation::Checking && (0..=90).contains(&at.saturating_sub(sent))
-        })
-    }
-
     pub fn open(db: &Path) -> Result<Self, String> {
         let (store, data) = Store::open(db)?;
         Ok(Self {

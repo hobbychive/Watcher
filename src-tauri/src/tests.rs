@@ -743,9 +743,16 @@ fn wake_retry_obeys_rules_and_stops_after_three_minutes() {
         ),
         Some(6000)
     );
+    t.failure(1002, "network".into(), 300);
+    t.shorten_wake_retry(&rule(), 1002);
+    assert_eq!(t.status.next_check, Some(1005));
     t.failure(1006, "network".into(), 300);
     t.shorten_wake_retry(&rule(), 1006);
     assert_eq!(t.status.next_check, Some(1026));
+    assert_eq!(t.wake_deadline(&rule(), 1006), Some(6000));
+    t.failure(1178, "network".into(), 300);
+    t.shorten_wake_retry(&rule(), 1178);
+    assert_eq!(t.status.next_check, Some(1180));
     t.failure(1190, "network".into(), 300);
     t.shorten_wake_retry(&rule(), 1190);
     assert!(t.status.next_check.unwrap() > 1210);
@@ -761,7 +768,7 @@ fn wake_retry_obeys_rules_and_stops_after_three_minutes() {
 
 #[cfg(feature = "desktop")]
 #[test]
-fn a_pending_message_can_wake_for_a_blocking_unselected_limit() {
+fn a_pending_message_can_recheck_an_unselected_blocker_without_another_wake() {
     let mut t = Tracker::default();
     let c = Rule {
         weekly: false,
@@ -780,7 +787,20 @@ fn a_pending_message_can_wake_for_a_blocking_unselected_limit() {
         300,
     );
     assert!(changes.ready.is_empty());
-    assert_eq!(t.wake_deadline(&c, 1010), Some(6000));
+    assert!(t.status.pending);
+    assert_eq!(t.wake_deadline(&c, 1010), None);
+    t.failure(6005, "network".into(), 300);
+    t.shorten_wake_retry(&c, 6005);
+    assert_eq!(t.status.next_check, Some(6025));
+    assert_eq!(t.wake_deadline(&c, 6005), None);
+    let resumed = t.observe(
+        Service::Claude,
+        reading(6025, vec![idle_five(), weekly(0, 610800)]),
+        &c,
+        300,
+    );
+    assert_eq!(resumed.ready.len(), 1);
+    assert_eq!(resumed.ready[0].at, 1000);
     t.disarm();
     assert_eq!(t.wake_deadline(&c, 1010), None);
 }
@@ -877,11 +897,6 @@ fn a_confirmed_send_and_a_new_timer_are_distinct_transient_signals() {
             ),
             _ => {
                 assert_eq!(state.timer_observation, Some(TimerObservation::Checking));
-                #[cfg(feature = "desktop")]
-                {
-                    assert!(e.checking_timer(c.service, now()));
-                    assert!(!e.checking_timer(c.service, now() + 91));
-                }
                 assert!(state.next_check.unwrap() <= now() + 15);
                 let mut r = reading(
                     at + if mode == "late" { 400 } else { 20 },
@@ -1013,6 +1028,70 @@ fn pause_while_preflighting_cancels_the_claim() {
 }
 
 #[test]
+fn legacy_lid_preference_is_ignored_and_wake_choice_and_pending_work_survive() {
+    for wake_enabled in [false, true] {
+        let base = folder();
+        let mut e = configured(&base, rule());
+        let mut preferences = e.data.settings.clone();
+        preferences.wake_for_send = wake_enabled;
+        preferences.auto_update = true;
+        preferences.theme = Theme::Dark;
+        preferences.interval = 600;
+        preferences.usage_view.claude = UsageView::Remaining;
+        preferences.services.claude = Rule {
+            weekly: false,
+            ..rule()
+        };
+        e.save(preferences.clone(), e.revision).unwrap();
+        tick(
+            &mut e,
+            reading(900, vec![five(90, 1000), weekly(100, 5000)]),
+        );
+        tick(&mut e, reading(1005, vec![idle_five(), weekly(100, 5000)]));
+        assert!(e.status(Service::Codex).pending);
+        drop(e);
+
+        // Model the exact serialized shape used before the power policy changed.
+        let db = rusqlite::Connection::open(base.path().join("app.sqlite3")).unwrap();
+        assert_eq!(
+            db.execute(
+                "UPDATE app_state SET data = json_set(json_remove(data, '$.settings.wakeOnlyOnAc'),
+            '$.settings.lidAssist', json('true')) WHERE id=1",
+                []
+            )
+            .unwrap(),
+            1
+        );
+        drop(db);
+        let mut upgraded = create_engine(base.path());
+        let settings = &upgraded.data.settings;
+        assert_eq!(settings, &preferences);
+        assert!(settings.wake_only_on_ac);
+        assert_eq!(settings.wake_for_send, wake_enabled);
+        let json = serde_json::to_value(settings).unwrap();
+        assert!(json.get("lidAssist").is_none());
+        assert_eq!(json["wakeOnlyOnAc"], true);
+        assert!(upgraded.status(Service::Codex).pending);
+        // A change to wake power must not discard the waiting reset.
+        let mut edited = settings.clone();
+        edited.wake_only_on_ac = false;
+        upgraded.save(edited.clone(), upgraded.revision).unwrap();
+        drop(upgraded);
+        let mut e = create_engine(base.path());
+        assert_eq!(e.data.settings, edited);
+        assert!(e.status(Service::Codex).pending);
+        let reset = tick(&mut e, reading(5005, vec![idle_five(), weekly(0, 605000)]));
+        let delivery = reset.delivery.unwrap();
+        assert!(delivery.resets.iter().any(|r| r.at == 1000));
+        assert!(
+            tick(&mut e, reading(5010, vec![idle_five(), weekly(0, 605000)]))
+                .delivery
+                .is_none()
+        );
+    }
+}
+
+#[test]
 fn upgrade_from_1_0_1_keeps_update_preferences_and_an_armed_rule_without_enabling_wake() {
     let base = folder();
     let mut e = configured(&base, rule());
@@ -1030,7 +1109,7 @@ fn upgrade_from_1_0_1_keeps_update_preferences_and_an_armed_rule_without_enablin
     assert_eq!(
         db.execute(
             "UPDATE app_state SET data = json_remove(data,
-            '$.settings.usageView', '$.settings.wakeForSend', '$.settings.lidAssist',
+            '$.settings.usageView', '$.settings.wakeForSend', '$.settings.wakeOnlyOnAc',
             '$.trackers.claude.status.connection', '$.trackers.codex.status.connection',
             '$.trackers.claude.status.timerObservation', '$.trackers.codex.status.timerObservation')
          WHERE id=1",
@@ -1043,7 +1122,7 @@ fn upgrade_from_1_0_1_keeps_update_preferences_and_an_armed_rule_without_enablin
 
     let mut upgraded = create_engine(base.path());
     assert_eq!(upgraded.data.settings, settings);
-    assert!(!upgraded.data.settings.wake_for_send && !upgraded.data.settings.lid_assist);
+    assert!(!upgraded.data.settings.wake_for_send && upgraded.data.settings.wake_only_on_ac);
     assert!(tick(&mut upgraded, reading(1010, vec![idle_five()]))
         .delivery
         .is_some());

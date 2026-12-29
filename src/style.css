@@ -903,6 +903,24 @@ legend,
 .form-row > .grow {
   padding-right: 10px;
 }
+.power-source {
+  display: inline-block;
+  margin-right: 7px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 590;
+  color: var(--text);
+  background: var(--soft);
+}
+.power-source[data-source='external'] {
+  color: var(--green);
+  background: var(--green-soft);
+}
+.power-source[data-source='unknown'] {
+  color: var(--amber);
+  background: var(--amber-soft);
+}
 .path-field {
   padding: 17px 0;
 }

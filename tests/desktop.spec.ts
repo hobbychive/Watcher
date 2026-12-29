@@ -33,7 +33,7 @@ function fixture(): Dashboard {
       paused: false,
       autoUpdate: false,
       wakeForSend: false,
-      lidAssist: false,
+      wakeOnlyOnAc: true,
       updateUrl: '',
       notifications: false,
       services: { claude: { ...rule }, codex: { ...rule, weekly: true } },
@@ -75,10 +75,17 @@ function fixture(): Dashboard {
       { id: 2, at: at - 2818, service: 'claude', kind: 'connected', detail: 'CLI 연결 및 한도 확인' },
       { id: 1, at: at - 2920, service: null, kind: 'settings', detail: '전체 감시 재시작' },
     ],
-    version: '1.1.1',
+    version: '1.1.2',
     platform: 'macos',
     autoStart: false,
-    wake: { mac: true, authorized: false, scheduledAt: null, holding: false, failed: false },
+    wake: {
+      mac: true,
+      authorized: false,
+      scheduledAt: null,
+      powerSource: null,
+      waitingForAc: false,
+      failed: false,
+    },
     fault: null,
     cleanupWarning: null,
     stopping: false,
@@ -101,6 +108,11 @@ async function open(page: Page, initial = fixture()) {
   await page.addInitScript((state: Dashboard) => {
     let handler: () => void = () => {}
     let finish: ((success: boolean) => void) | undefined
+    // Supply native status changes independently of the form under test.
+    window.addEventListener('test:wake', event => {
+      state.wake = (event as CustomEvent<Dashboard['wake']>).detail
+      handler()
+    })
     Object.assign(window, {
       isTauri: true,
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
@@ -211,6 +223,7 @@ async function open(page: Page, initial = fixture()) {
             case 'save_settings':
               if (state.revision !== args.revision) throw new Error('stale')
               state.settings = args.settings
+              if (state.settings.wakeForSend) state.wake.powerSource ??= 'external'
               state.revision++
               break
             case 'retry_cleanup':
@@ -572,13 +585,14 @@ test('Mac wake requires a separate saved choice and session approval', async ({ 
   await page.setViewportSize({ width: 830, height: 610 })
   await open(page)
   await page.getByRole('button', { name: '환경설정' }).click()
-  const wake = page.getByRole('switch', { name: '한도 초기화 시 깨우기' })
-  const lid = page.getByRole('switch', { name: '덮개 닫힘 보조' })
+  const wake = page.getByRole('switch', { name: '한도 초기화 시 컴퓨터 깨우기' })
+  const ac = page.getByRole('switch', { name: '전원 어댑터 연결 시에만 깨우기' })
   await expect(wake).not.toBeChecked()
-  await expect(lid).toHaveCount(0)
+  await expect(ac).toHaveCount(0)
   await wake.click()
-  await expect(lid).not.toBeChecked()
-  await lid.click()
+  await expect(ac).toBeChecked()
+  await expect(page.getByText(/잠든 뒤 전원을 분리/)).toBeVisible()
+  await expect(page.getByText(/덮개 닫힘 보조|절전 방지를 요청/)).toHaveCount(0)
   const permission = page.getByRole('button', { name: '이번 실행 승인' })
   await expect(permission).toBeDisabled()
   await page.getByRole('button', { name: '변경사항 저장' }).click()
@@ -590,22 +604,123 @@ test('Mac wake requires a separate saved choice and session approval', async ({ 
   await expect(page.getByText(/다음 깨우기 요청/)).toBeVisible()
   await wake.evaluate(b => b.scrollIntoView({ block: 'start' }))
   await capture(page, 'wake-mac')
+  await expect(page.getByText('외부 전원 연결됨')).toBeVisible()
+  await ac.click()
+  await expect(page.getByText(/전원 상태를 알 수 없어도/)).toBeVisible()
+  await expect(page.getByText(/변경사항을 먼저 저장/)).toBeVisible()
+  await page.getByRole('button', { name: '변경사항 저장' }).click()
   await wake.click()
+  await expect(ac).toHaveCount(0)
   await wake.click()
-  await expect(lid).not.toBeChecked()
+  await expect(ac).not.toBeChecked()
 })
 test('Windows power settings and recovery text do not offer a Mac helper', async ({ page }) => {
   const state = fixture()
   state.settings.language = 'en'
   state.settings.wakeForSend = true
-  state.wake = { mac: false, authorized: true, scheduledAt: null, holding: false, failed: true }
+  state.wake = {
+    mac: false,
+    authorized: true,
+    scheduledAt: null,
+    powerSource: 'unknown',
+    waitingForAc: true,
+    failed: true,
+  }
   await open(page, state)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.getByRole('switch', { name: 'Wake for auto-send' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Wake computer when a limit resets' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Wake only on external power' })).toBeChecked()
+  await expect(page.getByText('Power source unknown')).toBeVisible()
   await expect(page.getByText(/Fast Startup/)).toBeVisible()
   await expect(page.getByText(/wake request failed/)).toBeVisible()
   await expect(page.getByText(/Closed-lid assist|Allow this session/)).toHaveCount(0)
   await expectEnglish(page)
+})
+
+async function updateWake(page: Page, status: Dashboard['wake']) {
+  await page.evaluate(detail => {
+    window.dispatchEvent(new CustomEvent('test:wake', { detail }))
+  }, status)
+}
+
+test('Windows shows changing power, suspension and a newly requested wake while settings stay open', async ({
+  page,
+}) => {
+  const state = fixture()
+  state.platform = 'windows'
+  state.settings.language = 'en'
+  state.settings.theme = 'dark'
+  state.settings.wakeForSend = true
+  state.settings.services.codex.autoSend = true
+  state.settings.services.codex.message = 'saved'
+  state.wake = {
+    mac: false,
+    authorized: true,
+    powerSource: 'external',
+    waitingForAc: false,
+    scheduledAt: at + 905,
+    failed: false,
+  }
+  await page.setViewportSize({ width: 830, height: 610 })
+  await open(page, state)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const ac = page.getByRole('switch', { name: 'Wake only on external power' })
+  await expect(ac).toBeChecked()
+  await expect(page.getByText('External power', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Wake requested for/)).toBeVisible()
+  const battery = {
+    ...state.wake,
+    powerSource: 'battery' as const,
+    waitingForAc: true,
+    scheduledAt: null,
+  }
+  await updateWake(page, battery)
+  await expect(page.getByText('On battery', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Scheduling is paused/)).toBeVisible()
+  await expect(page.getByText(/Wake requested for/)).toHaveCount(0)
+  await ac.evaluate(b => b.scrollIntoView({ block: 'center' }))
+  await capture(page, 'wake-win-battery')
+  await updateWake(page, { ...battery, powerSource: 'unknown' })
+  await expect(page.getByText('Power source unknown')).toBeVisible()
+  await expect(page.getByText(/Scheduling is paused/)).toBeVisible()
+  await updateWake(page, { ...state.wake, scheduledAt: at + 1205 })
+  await expect(page.getByText(/Wake requested for/)).toBeVisible()
+  await expect(page.getByText('On battery', { exact: true })).toHaveCount(0)
+  await expect(ac).toBeChecked()
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  await expectEnglish(page)
+})
+
+test('Mac distinguishes session approval from an unknown source, UPS and opting out', async ({
+  page,
+}) => {
+  const state = fixture()
+  state.settings.wakeForSend = true
+  state.wake.powerSource = 'unknown'
+  state.wake.waitingForAc = true
+  await open(page, state)
+  await page.getByRole('button', { name: '환경설정' }).click()
+  const ac = page.getByRole('switch', { name: '전원 어댑터 연결 시에만 깨우기' })
+  await expect(page.getByText('전원 확인 불가')).toBeVisible()
+  await expect(page.getByText(/외부 전원 연결과 이번 실행 승인/)).toBeVisible()
+  const authorized = { ...state.wake, authorized: true, powerSource: 'ups' as const }
+  await updateWake(page, authorized)
+  await expect(page.getByText('UPS 사용 중')).toBeVisible()
+  await expect(page.getByText(/예약 보류 중/)).toBeVisible()
+  await expect(page.getByRole('button', { name: '이번 실행 승인' })).toHaveCount(0)
+  await ac.click()
+  await page.getByRole('button', { name: '변경사항 저장' }).click()
+  await updateWake(page, {
+    ...authorized,
+    waitingForAc: false,
+    powerSource: 'battery',
+    scheduledAt: at + 500,
+  })
+  await expect(page.getByText('배터리 사용 중', { exact: true })).toBeVisible()
+  await expect(page.getByText(/다음 깨우기 요청/)).toBeVisible()
+  await expect(page.getByText(/예약 보류 중/)).toHaveCount(0)
+  await expect(ac).not.toBeChecked()
+  await expect(page.getByText(/절전을 막거나 강제로 재우지/)).toBeVisible()
 })
 
 test('independent quota displays update both Codex windows and preserve time and rules', async ({

@@ -312,6 +312,10 @@ async fn resumed_host_confirms_fresh_limits_and_only_sends_once_across_restarts(
     {
         let mut engine = Engine::open(&db).unwrap();
         let mut cfg = engine.data.settings.clone();
+        // Even when OS wakes are restricted, a normal resume must run the
+        // full quota and preflight path. No real power API is invoked here.
+        cfg.wake_for_send = true;
+        assert!(cfg.wake_only_on_ac);
         cfg.services.codex = Rule {
             auto_send: true,
             message: "Sample only".into(),
@@ -397,6 +401,7 @@ async fn resume_handles_network_and_auth_before_stdin_but_never_replays_an_uncer
         {
             let mut e = Engine::open(&db).unwrap();
             let mut cfg = e.data.settings.clone();
+            cfg.wake_for_send = true;
             cfg.services.codex = Rule {
                 auto_send: true,
                 forget_after_send: true,

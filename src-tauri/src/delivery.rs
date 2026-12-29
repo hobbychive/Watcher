@@ -11,6 +11,27 @@ fn fresh(started: i64, at: i64) -> bool {
     (0..=60).contains(&at.saturating_sub(started))
 }
 
+fn guard_read<T>(result: Result<T, Failure>, started: i64, at: i64) -> Result<T, Failure> {
+    // A resumed process may return a pre-sleep quota. Discard it, but keep
+    // explicit auth and trust failures so they withdraw any pending alarm.
+    if fresh(started, at)
+        || matches!(
+            result,
+            Err(Failure::Login
+                | Failure::ClaudeExpired
+                | Failure::ClaudeAuth
+                | Failure::OtherLogin
+                | Failure::ClaudeProfile
+                | Failure::AccountChanged
+                | Failure::TrustRequired)
+        )
+    {
+        result
+    } else {
+        Err(Failure::Interrupted)
+    }
+}
+
 pub(crate) async fn run_check(
     engine: &Mutex<Engine>,
     base: &Path,
@@ -28,28 +49,13 @@ pub(crate) async fn run_check(
             } else {
                 c.read().await
             };
-            // A process can resume and return output already buffered before
-            // sleep. Do not let it reset a baseline or qualify a delivery.
-            let result = if !fresh(started, now())
-                && !matches!(result, Err(Failure::Login | Failure::TrustRequired))
-            {
-                Err(Failure::Interrupted)
-            } else {
-                result
-            };
-            (Some(c), result)
+            (Some(c), guard_read(result, started, now()))
         }
         Err(err) => (None, Err(err)),
     };
     let outcome = lock().complete(&check, read)?;
     let mut notification = outcome.notification;
     if let Some(job) = outcome.delivery {
-        #[cfg(all(feature = "desktop", any(target_os = "macos", windows)))]
-        let _awake = lock()
-            .data
-            .settings
-            .wake_for_send
-            .then(crate::wake::Hold::acquire);
         let area = lock().prepare(base).ok();
         let mut claim = None;
         let mut stale = false;
@@ -149,4 +155,33 @@ fn a_suspended_or_time_shifted_read_is_not_fresh() {
     assert!(!fresh(1000, 1061));
     assert!(!fresh(1000, 999));
     assert!(!fresh(0, i64::MAX));
+}
+
+#[test]
+fn stale_readings_cannot_hide_a_login_or_trust_requirement() {
+    assert!(matches!(
+        guard_read(Ok(()), 100, 161),
+        Err(Failure::Interrupted)
+    ));
+    assert!(matches!(
+        guard_read(Ok(()), 100, 99),
+        Err(Failure::Interrupted)
+    ));
+    for error in [
+        Failure::Login,
+        Failure::ClaudeExpired,
+        Failure::ClaudeAuth,
+        Failure::OtherLogin,
+        Failure::ClaudeProfile,
+        Failure::AccountChanged,
+        Failure::TrustRequired,
+    ] {
+        let expected = std::mem::discriminant(&error);
+        let result = guard_read::<()>(Err(error), 100, 600).unwrap_err();
+        assert_eq!(std::mem::discriminant(&result), expected);
+    }
+    assert!(matches!(
+        guard_read::<()>(Err(Failure::Unavailable), 100, 600),
+        Err(Failure::Interrupted)
+    ));
 }

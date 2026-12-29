@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.2](https://github.com/hobbychive/Watcher/releases/tag/v1.1.2) · 2026-12-29
+
+- Keep scheduled wakes optional and require external power by default on macOS and Windows. Show the current source, cancel Watcher’s wake on battery or uncertain power, and recalculate on reconnection. Allow users to opt out of the power condition.
+- Remove closed-lid assistance and all temporary sleep prevention. Watcher leaves sleep and display behavior to the OS throughout checks, delivery and follow-up. Existing wake choices and automatic message rules survive the upgrade.
+- Reserve wake requests for the next eligible selected reset. When already awake, including on battery, normal account checks, bounded read retries and duplicate protection still apply.
+- Preserve sign-in failures and account changes detected during a check interrupted by sleep. Discard outdated usage readings.
+
 ## [1.1.1](https://github.com/hobbychive/Watcher/releases/tag/v1.1.1) · 2026-12-29
 
 - Fix a macOS launch environment where Claude Code could miss a saved subscription sign-in when `USER` was absent. Recheck an external sign-in without starting another browser login.

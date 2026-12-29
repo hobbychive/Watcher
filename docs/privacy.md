@@ -57,7 +57,9 @@ The terminal UI, provider behavior and account restrictions can change. A script
 
 Wake scheduling is off by default. On macOS, **Allow this session** opens a system authorization dialog. A temporary administrator process accepts only a wake timestamp or cancellation over a private local socket. It schedules a single event using `pmset` with a random owner name, and requests cancellation of its own pending event when the connection closes. No password, CLI login or prompt is sent over that socket. The app and both CLIs keep running as the logged-in user. Watcher installs no permanent privileged service.
 
-The operating system may record scheduled wake times and power requests. Windows uses a process-owned timer. Watcher never changes firmware, enables automatic login or arranges a boot after shutdown. The optional Mac lid setting can increase power use and heat. Follow the [power guidance](../README.md#sleep-closed-lids-and-shutdown).
+While wake scheduling is enabled, Watcher checks the power source locally on macOS and Windows. It stores your wake preferences. The source indicator stays in memory and is not uploaded or logged. The external-power requirement defaults to on. It gates only wake requests. Checks and eligible sends can still run on battery while the computer is awake.
+
+The operating system may record scheduled wake times. Windows uses a process-owned timer. Watcher never prevents or forces sleep, requests display activation, unlocks your session or changes system power settings. The OS controls actual wake and sleep timing. Disconnecting a charger during sleep can leave an earlier request in place. See the [power guidance](../README.md#sleep-closed-lids-and-shutdown).
 
 The optional [command-line edition](runner.md) has its own local folder, CLI logins, plaintext settings file and database. It does not synchronize messages, settings or delivery receipts with the laptop. Disable other senders for that account to prevent duplicate sends.
 

@@ -45,7 +45,7 @@ impl Desktop {
             workspace,
             updates: Updates::default(),
             wake: Mutex::new(wake::Manager::default()),
-            power_status: Mutex::new(wake::Manager::initial()),
+            power_status: Mutex::new(wake::Status::default()),
             connection: connect::Connection::default(),
         })
     }

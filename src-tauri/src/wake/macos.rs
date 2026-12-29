@@ -1,12 +1,18 @@
 //! The privileged session is started only by a native settings action. Its
 //! source is embedded, not loaded from a user-writable file at runtime. The
 //! app, subscription CLIs and all file operations stay under the user's UID.
+use super::{PowerSource, Scheduler};
+use core_foundation::{
+    base::{CFType, CFTypeRef, TCFType},
+    string::CFString,
+    string::CFStringRef,
+};
 use std::{
     io::{self, Read, Write},
     os::fd::AsRawFd,
     os::unix::fs::PermissionsExt,
     os::unix::net::{UnixListener, UnixStream},
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -105,23 +111,56 @@ impl Session {
     }
 }
 
+#[link(name = "IOKit", kind = "framework")]
+extern "C" {
+    fn IOPSCopyPowerSourcesInfo() -> CFTypeRef;
+    fn IOPSGetProvidingPowerSourceType(snapshot: CFTypeRef) -> CFStringRef;
+}
+
+fn classify(source: &str) -> PowerSource {
+    // Public IOPowerSources.h and IOPM.h keys. AC includes a desktop
+    // with no battery and a plugged-in Mac whose battery is already full.
+    match source {
+        "AC Power" => PowerSource::External,
+        "Battery Power" => PowerSource::Battery,
+        "UPS Power" => PowerSource::Ups,
+        _ => PowerSource::Unknown,
+    }
+}
+
 #[derive(Default)]
 pub struct Platform {
     session: Option<Session>,
-    active: Option<Hold>,
-    lid: Option<Hold>,
 }
 impl Platform {
     pub fn attach(&mut self, session: Session) {
         self.session = Some(session)
     }
-    pub fn authorized(&mut self) -> bool {
+}
+impl Scheduler for Platform {
+    fn power_source(&self) -> PowerSource {
+        // SAFETY: the Copy result is owned and checked before wrapping.
+        // Keep it alive while using the borrowed power source string.
+        unsafe {
+            let snapshot = IOPSCopyPowerSourcesInfo();
+            if snapshot.is_null() {
+                return PowerSource::Unknown;
+            }
+            let snapshot = CFType::wrap_under_create_rule(snapshot);
+            let source = IOPSGetProvidingPowerSourceType(snapshot.as_CFTypeRef());
+            if source.is_null() {
+                return PowerSource::Unknown;
+            }
+            classify(&CFString::wrap_under_get_rule(source).to_string())
+        }
+    }
+    fn authorized(&mut self) -> bool {
         if self.session.as_ref().is_some_and(|s| !s.connected()) {
             self.session = None;
         }
         self.session.is_some()
     }
-    pub fn set(&mut self, at: Option<i64>) -> bool {
+    fn set(&mut self, at: Option<i64>) -> bool {
         match self.session.as_mut().map(|s| s.request(at)) {
             Some(Ok(ok)) => ok,
             _ => {
@@ -130,62 +169,35 @@ impl Platform {
             }
         }
     }
-    pub fn hold(&mut self, brief: bool, lid: bool) -> bool {
-        Hold::reconcile(&mut self.active, brief, true);
-        Hold::reconcile(&mut self.lid, lid, false);
-        self.active.is_some() || self.lid.is_some()
-    }
-    pub fn stop(&mut self) {
-        // EOF also cancels the session's sole wake on an abrupt app exit.
+    fn stop(&mut self) {
+        // EOF cancels only this session's wake, including on abrupt exit.
         self.session = None;
-        self.active = None;
-        self.lid = None;
-    }
-}
-
-// No display assertion, simulated input, permanent pmset setting or forced sleep.
-// -s is honored only on AC. -w and -t also bound orphaned assertions.
-pub struct Hold(Child);
-impl Hold {
-    fn start(brief: bool) -> Option<Self> {
-        let (flags, seconds) = if brief {
-            ("-is", "240")
-        } else {
-            ("-s", "18000")
-        };
-        Command::new("/usr/bin/caffeinate")
-            .args([flags, "-t", seconds, "-w", &std::process::id().to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()
-            .map(Self)
-    }
-    pub fn acquire() -> Option<Self> {
-        Self::start(true)
-    }
-    fn reconcile(current: &mut Option<Self>, want: bool, brief: bool) {
-        if !want {
-            *current = None
-        } else if current
-            .as_mut()
-            .is_none_or(|h| !matches!(h.0.try_wait(), Ok(None)))
-        {
-            *current = Self::start(brief)
-        }
-    }
-}
-impl Drop for Hold {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn macos_sources_distinguish_mains_battery_and_ups() {
+        assert_eq!(classify("AC Power"), PowerSource::External);
+        assert_eq!(classify("Battery Power"), PowerSource::Battery);
+        assert_eq!(classify("UPS Power"), PowerSource::Ups);
+        for other in ["", "Off Line", "Unknown", "AC"] {
+            assert_eq!(classify(other), PowerSource::Unknown);
+        }
+    }
+
+    #[test]
+    #[ignore = "read-only check against the current Mac's power source"]
+    fn read_macos_power_source_without_authorizing_or_scheduling() {
+        let platform = Platform::default();
+        let source = platform.power_source();
+        println!("IOKit power source: {source:?}");
+        assert_ne!(source, PowerSource::Unknown);
+        assert!(platform.session.is_none());
+    }
+
     #[test]
     fn temporary_helper_only_operates_on_its_own_wake_and_exits_on_eof() {
         // Substitute a recorder before launching as the unprivileged test user.
