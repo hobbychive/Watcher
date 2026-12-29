@@ -4736,13 +4736,17 @@ dependencies = [
 
 [[package]]
 name = "watcher"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.23.1",
  "chrono",
  "chrono-tz",
  "libc",
  "minisign-verify",
+ "muda",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "portable-pty",
  "regex",
  "rusqlite",

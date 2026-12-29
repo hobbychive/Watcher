@@ -22,14 +22,14 @@
 
 Watcher is a standalone desktop app for macOS and Windows. It uses your installed CLIs and their existing subscription logins. You can monitor either service on its own. No separate Watcher account, hosted backend, API key or Orca installation is required.
 
-## Download v1.0.0
+## Download v1.0.1
 
 | Platform | Package | Verification |
 | --- | --- | --- |
-| macOS 12+ · Apple Silicon and Intel | [Universal DMG](https://github.com/hobbychive/Watcher/releases/download/v1.0.0/Watcher_1.0.0_universal.dmg) | Built for both architectures. Run on Apple Silicon. |
-| Windows 10/11 · x64 | [Windows installer](https://github.com/hobbychive/Watcher/releases/download/v1.0.0/Watcher_1.0.0_x64-setup.exe) | Cross-built on macOS. Package and imports checked. Awaiting a Windows runtime test. |
+| macOS 12+ · Apple Silicon and Intel | [Universal DMG](https://github.com/hobbychive/Watcher/releases/download/v1.0.1/Watcher_1.0.1_universal.dmg) | Built for both architectures. Run on Apple Silicon. |
+| Windows 10/11 · x64 | [Windows installer](https://github.com/hobbychive/Watcher/releases/download/v1.0.1/Watcher_1.0.1_x64-setup.exe) | Cross-built on macOS. Package and imports checked. Awaiting a Windows runtime test. |
 
-The macOS app has an ad hoc signature and has not been notarized by Apple. The Windows installer has no Authenticode signature. Gatekeeper or SmartScreen may warn you or block installation. Check the release origin and [SHA-256 checksums](https://github.com/hobbychive/Watcher/releases/download/v1.0.0/SHA256SUMS) before opening a download. You can also [build the app yourself](docs/development.md). See [Apple’s app safety guide](https://support.apple.com/en-us/102445).
+The macOS app has an ad hoc signature and has not been notarized by Apple. The Windows installer has no Authenticode signature. Gatekeeper or SmartScreen may warn you or block installation. Check the release origin and [SHA-256 checksums](https://github.com/hobbychive/Watcher/releases/download/v1.0.1/SHA256SUMS) before opening a download. You can also [build the app yourself](docs/development.md). See [Apple’s app safety guide](https://support.apple.com/en-us/102445).
 
 On macOS, copy **Watcher.app** to Applications before enabling start at login. On Windows, run the per-user installer. The UI uses Microsoft Edge WebView2.
 

@@ -8,10 +8,10 @@ Watcher는 Claude Code와 Codex의 구독 사용량과 초기화 시각을 표�
 
 ## 설치와 첫 실행
 
-- **macOS**에서는 [범용 DMG](https://github.com/hobbychive/Watcher/releases/download/v1.0.0/Watcher_1.0.0_universal.dmg)를 열고 Watcher를 응용 프로그램 폴더에 복사하세요. Apple Silicon과 Intel용 실행 파일이 함께 들어 있습니다.
-- **Windows**에서는 [x64 설치 프로그램](https://github.com/hobbychive/Watcher/releases/download/v1.0.0/Watcher_1.0.0_x64-setup.exe)을 실행하세요. WebView2가 필요합니다.
+- **macOS**에서는 [범용 DMG](https://github.com/hobbychive/Watcher/releases/download/v1.0.1/Watcher_1.0.1_universal.dmg)를 열고 Watcher를 응용 프로그램 폴더에 복사하세요. Apple Silicon과 Intel용 실행 파일이 함께 들어 있습니다.
+- **Windows**에서는 [x64 설치 프로그램](https://github.com/hobbychive/Watcher/releases/download/v1.0.1/Watcher_1.0.1_x64-setup.exe)을 실행하세요. WebView2가 필요합니다.
 
-v1.0.0의 macOS 앱은 로컬 서명만 적용돼 Apple 공증을 받지 않았고 Windows 설치 파일에는 Authenticode 서명이 없습니다. 보안 경고가 나타나거나 실행이 차단될 수 있습니다. [릴리스의 SHA-256 값](https://github.com/hobbychive/Watcher/releases/download/v1.0.0/SHA256SUMS)을 확인하거나 [직접 빌드](development.md)할 수 있습니다. Windows 설치 파일은 macOS에서 교차 빌드해 구성과 무결성을 확인했으며, Windows PC 실행 검증은 남아 있습니다.
+v1.0.1의 macOS 앱은 로컬 서명만 적용돼 Apple 공증을 받지 않았고 Windows 설치 파일에는 Authenticode 서명이 없습니다. 보안 경고가 나타나거나 실행이 차단될 수 있습니다. [릴리스의 SHA-256 값](https://github.com/hobbychive/Watcher/releases/download/v1.0.1/SHA256SUMS)을 확인하거나 [직접 빌드](development.md)할 수 있습니다. Windows 설치 파일은 macOS에서 교차 빌드해 구성과 무결성을 확인했으며, Windows PC 실행 검증은 남아 있습니다.
 
 1. 사용할 CLI를 설치한 뒤 터미널에서 구독 계정으로 로그인하세요.
 2. 앱을 열면 기본 5분 간격으로 조회를 시작합니다. 사용하지 않는 서비스는 카드 오른쪽 위의 스위치로 끌 수 있습니다.

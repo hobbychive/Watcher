@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.1](https://github.com/hobbychive/Watcher/releases/tag/v1.0.1) · 2026-12-29
+
+- Keep service names on the left and line up usage or status at the right edge of the macOS menu and Windows tray menu.
+- Size macOS rows with the system menu font so Korean and English text, single percentages and both Codex windows fit.
+
 ## [1.0.0](https://github.com/hobbychive/Watcher/releases/tag/v1.0.0) · 2026-12-29
 
 The first standalone release of Watcher for macOS and Windows.

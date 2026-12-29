@@ -1,6 +1,6 @@
 [package]
 name = "watcher"
-version = "1.0.0"
+version = "1.0.1"
 description = "A tray monitor for Claude Code and Codex subscription usage"
 license = "MIT"
 repository = "https://github.com/hobbychive/Watcher"
@@ -12,7 +12,9 @@ default-run = "watcher"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+# Keep Tauri's menu backend in sync for native attributed tray titles.
+tauri = { version = "~2.13.1", features = ["tray-icon", "image-png"] }
+muda = { version = "0.22.3", default-features = false }
 tauri-plugin-autostart = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-single-instance = "2"
@@ -32,6 +34,11 @@ tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 same-file = "1"
 sys-locale = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAttributedString", "NSFont", "NSParagraphStyle", "NSStringDrawing", "NSText", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSDictionary", "NSString"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

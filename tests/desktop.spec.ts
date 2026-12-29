@@ -72,7 +72,7 @@ function fixture(): Dashboard {
       { id: 2, at: at - 2818, service: 'claude', kind: 'connected', detail: 'CLI 연결 및 한도 확인' },
       { id: 1, at: at - 2920, service: null, kind: 'settings', detail: '전체 감시 재시작' },
     ],
-    version: '1.0.0',
+    version: '1.0.1',
     autoStart: false,
     fault: null,
     cleanupWarning: null,

@@ -11,13 +11,12 @@ use std::{
     sync::{Mutex, MutexGuard},
     time::Duration,
 };
-use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, WebviewWindowBuilder, Wry,
-};
+use tauri::{AppHandle, Manager, WebviewWindowBuilder};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
+
+mod tray;
+use tray::{changed, setup_tray};
 
 struct StartupFailure(String);
 
@@ -315,77 +314,6 @@ fn start_timer(handle: &AppHandle) {
     });
 }
 
-struct Tray {
-    open: MenuItem<Wry>,
-    quit: MenuItem<Wry>,
-    claude: MenuItem<Wry>,
-    codex: MenuItem<Wry>,
-    pause: MenuItem<Wry>,
-    refresh: MenuItem<Wry>,
-}
-
-fn tray_label(e: &Engine, service: Service) -> String {
-    let cfg = &e.data.settings;
-    let s = e.status(service);
-    let detail = if e.stopping {
-        "종료 준비 중".to_owned()
-    } else if cfg.paused {
-        "일시 정지".to_owned()
-    } else if !cfg.services.get(service).monitor {
-        "감시 꺼짐".to_owned()
-    } else if s.busy && s.sample.is_none() {
-        "조회 중…".to_owned()
-    } else if s.error.is_some() {
-        "확인 필요".to_owned()
-    } else if let Some(reading) = s.sample {
-        reading
-            .windows
-            .iter()
-            .filter(|w| service == Service::Codex || w.period == crate::model::Period::FiveHour)
-            .map(|w| format!("{} {}%", cfg.language.tr(w.period.label()), w.used))
-            .collect::<Vec<_>>()
-            .join("  ·  ")
-    } else {
-        "대기 중".to_owned()
-    };
-    format!("{}    {}", service.name(), cfg.language.tr(&detail))
-}
-
-fn changed(app: &AppHandle) {
-    let _ = app.emit("watcher:changed", ());
-    let Some(tray) = app.try_state::<Tray>() else {
-        return;
-    };
-    let (claude, codex, paused, enabled, language) = {
-        let desktop = app.state::<Desktop>();
-        let e = desktop.lock();
-        let cfg = &e.data.settings;
-        (
-            tray_label(&e, Service::Claude),
-            tray_label(&e, Service::Codex),
-            cfg.paused,
-            Service::ALL
-                .iter()
-                .any(|s| cfg.services.get(*s).monitor && !*e.busy.get(*s)),
-            cfg.language,
-        )
-    };
-    let _ = tray.claude.set_text(&claude);
-    let _ = tray.codex.set_text(&codex);
-    let _ = tray.open.set_text(language.tr("Watcher 열기"));
-    let _ = tray.refresh.set_text(language.tr("지금 새로고침"));
-    let _ = tray.quit.set_text(language.tr("Watcher 종료"));
-    let _ = tray.pause.set_text(language.tr(if paused {
-        "감시 재시작"
-    } else {
-        "전체 감시 일시 정지"
-    }));
-    let _ = tray.refresh.set_enabled(!paused && enabled);
-    if let Some(icon) = app.tray_by_id("watcher") {
-        let _ = icon.set_tooltip(Some(format!("Watcher\n{claude}\n{codex}")));
-    }
-}
-
 fn show(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("main") {
         window.show()?;
@@ -396,66 +324,6 @@ fn show(app: &AppHandle) -> tauri::Result<()> {
         let window = WebviewWindowBuilder::from_config(app, cfg)?.build()?;
         window.set_focus()?;
     }
-    Ok(())
-}
-
-fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    let item = |id: &str, title: &str| MenuItem::with_id(app, id, title, true, None::<&str>);
-    let open = item("open", "Watcher 열기")?;
-    let claude = item("claude", "Claude Code")?;
-    let codex = item("codex", "Codex")?;
-    let pause = item("pause", "전체 감시 일시 정지")?;
-    let refresh = item("refresh", "지금 새로고침")?;
-    let quit = item("quit", "Watcher 종료")?;
-    let sep1 = PredefinedMenuItem::separator(app)?;
-    let sep2 = PredefinedMenuItem::separator(app)?;
-    let sep3 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &open, &sep1, &claude, &codex, &sep2, &refresh, &pause, &sep3, &quit,
-        ],
-    )?;
-    #[cfg(target_os = "macos")]
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
-    #[cfg(not(target_os = "macos"))]
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
-    TrayIconBuilder::with_id("watcher")
-        .icon_templated(icon)
-        .tooltip("Watcher")
-        .menu(&menu)
-        .show_menu_on_left_click(true)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" | "claude" | "codex" => {
-                let _ = show(app);
-            }
-            "refresh" => {
-                schedule(app, None, true, false);
-            }
-            "pause" => {
-                let desktop = app.state::<Desktop>();
-                {
-                    let mut e = desktop.lock();
-                    if let Err(msg) = e.toggle_pause() {
-                        e.fault = Some(msg);
-                    }
-                }
-                changed(app);
-                schedule(app, None, false, false);
-            }
-            "quit" => quit_watcher(app.clone()),
-            _ => {}
-        })
-        .build(app)?;
-    app.manage(Tray {
-        open,
-        quit,
-        claude,
-        codex,
-        pause,
-        refresh,
-    });
-    changed(app);
     Ok(())
 }
 
