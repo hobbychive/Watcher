@@ -4,14 +4,28 @@
 
 <h1 align="center">Watcher</h1>
 
-<p align="center">See when your Claude Code and Codex limits reset, right from your menu bar or system tray.</p>
+<p align="center"><strong>Start your next Claude Code or Codex usage window while you’re away.</strong></p>
 
 <p align="center">
   <a href="https://github.com/hobbychive/Watcher/releases/latest">Download</a> ·
+  <a href="#optional-auto-send">Set up auto-send</a> ·
   <a href="docs/privacy.md">Privacy and cleanup</a> ·
   <a href="docs/development.md">Build from source</a> ·
   <a href="docs/README.ko.md">한국어</a>
 </p>
+
+Your limit resets at **9 AM**, but you get back to your desk at **11 AM**. If the next five hours start with your first request, the clock sits idle for two hours.
+
+Watcher can send a message you choose through Claude Code or Codex CLI once it confirms the reset and checks that you have usage available.
+
+| First request after the 9 AM reset | Next five-hour reset |
+| --- | --- |
+| You send it at 11 AM | 4 PM |
+| Watcher sends it just after 9 AM | **Just after 2 PM** |
+
+When you sit down at 11 AM, **about three hours remain until the next reset**. This example applies to five-hour windows that start on first use, as described by [Anthropic](https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work) and [OpenAI](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex). Some plans have only a weekly limit. Watcher leaves the size of your allowance and any fixed reset schedules unchanged.
+
+**Auto-send is off by default.** The message and reply count toward your usage. Each send starts a fresh conversation and leaves existing tasks alone.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
@@ -20,7 +34,7 @@
 
 *The screenshot uses sample data. Your dashboard shows the windows reported by your subscription.*
 
-Watcher is a standalone desktop app for macOS and Windows. It uses your installed CLIs and their existing subscription logins. You can monitor either service on its own. No separate Watcher account, hosted backend, API key or Orca installation is required.
+Watcher runs in the macOS menu bar or Windows system tray. It uses your installed CLIs and their existing subscription logins. You can monitor either service on its own. No separate Watcher account, hosted backend, API key or Orca installation is required.
 
 ## Download v1.0.1
 
@@ -55,7 +69,7 @@ An offline or sleeping computer can miss a reset. Watcher checks again after it 
 
 ## Optional auto-send
 
-**Auto-send is off by default.** A message and its response consume subscription usage. Check your account’s usage and billing settings before enabling it.
+**Each send uses quota.** Check your account’s usage and billing settings before enabling auto-send. For timely delivery, leave Watcher running and keep your computer awake and online.
 
 1. Open **Auto-send**, choose a CLI and select the reset windows.
 2. Enter a plain-text message. To require a completely exhausted window, enable **Only after reaching 100%**.

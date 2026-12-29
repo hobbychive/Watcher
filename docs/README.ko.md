@@ -1,10 +1,25 @@
 # Watcher
 
-[English](../README.md) · [설치 파일](https://github.com/hobbychive/Watcher/releases/latest) · [데이터 처리 상세 안내](privacy.md)
+**자리를 비운 사이에도 Claude Code와 Codex의 다음 사용 주기를 시작하세요.**
 
-Watcher는 Claude Code와 Codex의 구독 사용량과 초기화 시각을 표시하는 macOS 메뉴 막대 및 Windows 트레이 앱입니다. 두 서비스를 따로 켜고 끌 수 있습니다. Orca나 별도 서버 없이 실행됩니다.
+[English](../README.md) · [설치 파일](https://github.com/hobbychive/Watcher/releases/latest) · [자동 전송 설정](#자동-전송) · [데이터 처리 상세 안내](privacy.md)
+
+한도는 **오전 9시**에 풀렸는데 책상에 돌아와 첫 메시지를 보낸 건 **오전 11시**라면 어떨까요? 첫 요청부터 5시간을 세는 요금제에서는 그 두 시간만큼 다음 초기화가 늦어집니다.
+
+자동 전송을 켜 두면 Watcher가 한도 초기화와 사용 가능 여부를 확인한 뒤, 미리 정해 둔 첫 메시지를 Claude Code나 Codex CLI로 대신 보냅니다.
+
+| 오전 9시 초기화 후 첫 요청 | 다음 5시간 한도 초기화 |
+| --- | --- |
+| 오전 11시에 직접 전송 | 오후 4시 |
+| 오전 9시 직후 Watcher가 자동 전송 | **오후 2시 직후** |
+
+이렇게 하면 오전 11시에 돌아왔을 때 다음 초기화까지 약 3시간이 남습니다. 위 예시는 [Claude](https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work)와 [Codex](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex)에서 첫 요청으로 시작하는 5시간 한도에 해당합니다. 주간 한도만 있는 계정도 있습니다. 한도의 총량과 고정된 초기화 시각은 그대로입니다.
+
+**자동 전송은 기본적으로 꺼져 있습니다.** 메시지와 응답은 구독 사용량을 소모합니다. 매번 새 대화를 열고 기존 작업은 그대로 둡니다.
 
 ![예시 데이터로 표시한 Watcher 대시보드](images/dashboard-ko.png)
+
+Watcher는 macOS 메뉴 막대와 Windows 트레이에서 실행됩니다. 두 서비스를 따로 켜고 끌 수 있으며 Orca나 별도 서버 없이 동작합니다.
 
 ## 설치와 첫 실행
 
@@ -21,7 +36,7 @@ v1.0.1의 macOS 앱은 로컬 서명만 적용돼 Apple 공증을 받지 않았�
 
 ## 자동 전송
 
-기본값은 꺼짐입니다. 자동 전송 화면에서 서비스와 한도를 선택하고 문구를 입력한 뒤 저장하고 확인하세요. 전송과 응답은 구독 사용량을 소모합니다. 늘 새 대화를 열며 기존 대화나 중단된 작업을 재개하지 않습니다.
+메시지와 응답은 구독 사용량을 소모합니다. 자동 전송 화면에서 서비스와 한도를 선택하고 문구를 입력한 뒤 저장하고 확인하세요. 초기화 직후에 전송하려면 Watcher가 실행 중이어야 하며 컴퓨터가 깨어 있고 인터넷에 연결돼 있어야 합니다.
 
 - Claude Code는 5시간 한도가 초기화될 때 주간 한도도 남아 있는지 확인합니다.
 - Codex는 계정이 제공하는 5시간·주간 한도를 감지합니다. 두 한도가 함께 초기화되면 한 번만 보냅니다.
