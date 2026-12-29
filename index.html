@@ -39,6 +39,7 @@
       content="After a 9 AM reset, Watcher sends the first prompt at 9 AM. The next reset is around 2 PM, about two hours sooner than if you sent it at 11 AM."
     />
     <script defer src="./example.js"></script>
+    <script defer src="./downloads.js"></script>
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://hobbychive.github.io/Watcher/media/share.png" />
     <script type="application/ld+json">
@@ -48,7 +49,6 @@
         "name": "Watcher",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS 12+, Windows 10/11 x64",
-        "softwareVersion": "1.0.1",
         "url": "https://hobbychive.github.io/Watcher/",
         "image": "https://hobbychive.github.io/Watcher/media/dashboard.png",
         "description": "Close the gap between a reset and your first request. Watcher can send a prompt through Claude Code or Codex CLI to start your next usage window while you’re away.",
@@ -59,7 +59,7 @@
           "price": "0",
           "priceCurrency": "USD"
         },
-        "downloadUrl": "https://github.com/hobbychive/Watcher/releases/tag/v1.0.1"
+        "downloadUrl": "https://github.com/hobbychive/Watcher/releases/latest"
       }
     </script>
   </head>
@@ -306,8 +306,8 @@
               one service or both.
             </p>
           </div>
-          <a href="https://github.com/hobbychive/Watcher/releases/tag/v1.0.1"
-            >v1.0.1 · Release notes
+          <a href="https://github.com/hobbychive/Watcher/releases/latest"
+            ><span id="release-tag">Latest</span> release notes
             <svg
               aria-hidden="true"
               width="16"
@@ -351,7 +351,8 @@
             </p>
             <a
               class="button"
-              href="https://github.com/hobbychive/Watcher/releases/download/v1.0.1/Watcher_1.0.1_universal.dmg"
+              data-asset="macos"
+              href="https://github.com/hobbychive/Watcher/releases/latest"
               aria-label="macOS 12 or later · Download .dmg"
               ><svg
                 aria-hidden="true"
@@ -396,7 +397,8 @@
             </p>
             <a
               class="button"
-              href="https://github.com/hobbychive/Watcher/releases/download/v1.0.1/Watcher_1.0.1_x64-setup.exe"
+              data-asset="windows"
+              href="https://github.com/hobbychive/Watcher/releases/latest"
               aria-label="Windows 10 or 11 · Download .exe"
               ><svg
                 aria-hidden="true"
@@ -430,7 +432,9 @@
             >
               <path d="M5 19 19 5M6 5h13v13" /></svg
           ></a>
-          <a href="https://github.com/hobbychive/Watcher/releases/download/v1.0.1/SHA256SUMS"
+          <a
+            data-asset="checksums"
+            href="https://github.com/hobbychive/Watcher/releases/latest/download/SHA256SUMS"
             >SHA-256 checksums
             <svg
               aria-hidden="true"
