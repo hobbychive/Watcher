@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Watcher — 한도가 풀리면 Claude Code와 Codex에 첫 메시지를 자동 전송</title>
+    <meta
+      name="description"
+      content="한도 초기화 후 첫 요청까지의 공백을 줄이세요. Watcher가 Claude Code나 Codex CLI에 첫 메시지를 대신 보내면 자리를 비운 사이에도 다음 사용 주기가 시작됩니다. macOS와 Windows용 오픈소스 앱입니다."
+    />
+    <meta name="theme-color" content="#090a20" />
+    <link rel="canonical" href="https://hobbychive.github.io/Watcher/ko/" />
+    <link rel="alternate" hreflang="en" href="https://hobbychive.github.io/Watcher/" />
+    <link rel="alternate" hreflang="ko" href="https://hobbychive.github.io/Watcher/ko/" />
+    <link rel="alternate" hreflang="x-default" href="https://hobbychive.github.io/Watcher/" />
+    <link rel="icon" type="image/png" href="../media/watcher.png" />
+    <link rel="stylesheet" href="../style.css" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Watcher" />
+    <meta property="og:title" content="Watcher — 한도가 풀리면 Claude Code와 Codex에 첫 메시지를 자동 전송" />
+    <meta
+      property="og:description"
+      content="한도 초기화 후 첫 요청까지의 공백을 줄이세요. Watcher가 Claude Code나 Codex CLI에 첫 메시지를 대신 보내면 자리를 비운 사이에도 다음 사용 주기가 시작됩니다. macOS와 Windows용 오픈소스 앱입니다."
+    />
+    <meta property="og:locale" content="ko_KR" />
+    <meta property="og:url" content="https://hobbychive.github.io/Watcher/ko/" />
+    <meta property="og:image" content="https://hobbychive.github.io/Watcher/media/share-ko.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="오전 9시 한도 초기화 직후 Watcher가 첫 요청을 보내면, 오전 11시에 직접 보낼 때보다 다음 초기화가 약 2시간 앞당겨지는 예시"
+    />
+    <meta
+      name="twitter:image:alt"
+      content="오전 9시 한도 초기화 직후 Watcher가 첫 요청을 보내면, 오전 11시에 직접 보낼 때보다 다음 초기화가 약 2시간 앞당겨지는 예시"
+    />
+    <script defer src="../example.js"></script>
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://hobbychive.github.io/Watcher/media/share-ko.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Watcher",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS 12+, Windows 10/11 x64",
+        "softwareVersion": "1.0.1",
+        "url": "https://hobbychive.github.io/Watcher/ko/",
+        "image": "https://hobbychive.github.io/Watcher/media/dashboard-ko.png",
+        "description": "한도 초기화 후 첫 요청까지의 공백을 줄이세요. Watcher가 Claude Code나 Codex CLI에 첫 메시지를 대신 보내면 자리를 비운 사이에도 다음 사용 주기가 시작됩니다. macOS와 Windows용 오픈소스 앱입니다.",
+        "license": "https://github.com/hobbychive/Watcher/blob/main/LICENSE",
+        "inLanguage": ["en", "ko"],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "downloadUrl": "https://github.com/hobbychive/Watcher/releases/tag/v1.0.1"
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">본문으로 이동</a>
+    <div class="sky">
+      <header class="wrap">
+        <a class="brand" href="./"><img src="../media/watcher.png" alt="" width="40" height="40" />Watcher</a>
+        <nav aria-label="주요 메뉴">
+          <span class="guide"
+            ><a href="https://github.com/hobbychive/Watcher/blob/main/docs/README.ko.md"
+              >설치 가이드
+              <svg
+                aria-hidden="true"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 19 19 5M6 5h13v13" /></svg></a
+          ></span>
+          <a class="lang" href="../" lang="en" hreflang="en"
+            ><svg
+              aria-hidden="true"
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM2.5 12h19M12 2.5c-5.2 4.1-5.2 14.9 0 19 5.2-4.1 5.2-14.9 0-19Z"
+              /></svg
+            >English</a
+          >
+        </nav>
+      </header>
+      <div class="wrap hero" id="main" tabindex="-1">
+        <section class="intro">
+          <h1>한도가 풀리면<br /><span>첫 요청을 자동으로</span></h1>
+          <p>
+            첫 요청부터 5시간을 세는 요금제에서 Watcher가 Claude Code나 Codex CLI에 첫 메시지를 대신 보냅니다.
+            자리를 비운 시간만큼 다음 초기화가 빨라져요.
+          </p>
+          <div class="actions">
+            <a class="primary" href="#download"
+              ><svg
+                aria-hidden="true"
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4" /></svg
+              >Watcher 다운로드</a
+            >
+            <a href="https://github.com/hobbychive/Watcher"
+              >GitHub에서 보기
+              <svg
+                aria-hidden="true"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 19 19 5M6 5h13v13" /></svg
+            ></a>
+          </div>
+          <div class="license">
+            macOS · Windows · 오픈소스 <span>·</span>
+            <a href="https://github.com/hobbychive/Watcher/blob/main/LICENSE">MIT</a>
+          </div>
+        </section>
+        <section class="comparison" aria-label="첫 요청부터 5시간을 세는 경우">
+          <div class="example-box">
+            <div class="schedule">
+              <b
+                ><svg
+                  aria-hidden="true"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M22 12A10 10 0 1 1 2 12a10 10 0 1 1 20 0ZM12 6v6l4 2" />
+                </svg>
+                오전 9시 초기화</b
+              >
+              <label for="return-hour"
+                >복귀 시각<select disabled name="return-hour" id="return-hour">
+                  <option value="1">오전 10시</option>
+                  <option value="2" selected>오전 11시</option>
+                  <option value="3">오후 12시</option>
+                  <option value="4">오후 1시</option>
+                </select></label
+              >
+            </div>
+            <div id="times" aria-live="polite" aria-atomic="true">
+              <div class="time-row manual">
+                <div class="pair">
+                  <span><b id="send-at">오전 11시</b> 직접 전송</span
+                  ><span>다음 초기화 <b id="reset-at">오후 4시</b></span>
+                </div>
+                <div class="bar" aria-hidden="true">
+                  <span id="delay">2시간 공백</span><span class="run">5시간</span>
+                </div>
+              </div>
+              <div class="time-row auto">
+                <div class="pair">
+                  <span><b>오전 9시</b> Watcher 전송</span><span>다음 초기화 <b>오후 2시</b></span>
+                </div>
+                <div class="bar" aria-hidden="true"><span class="run">5시간</span></div>
+              </div>
+              <div class="result">
+                <svg
+                  aria-hidden="true"
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 12h16m-7-7 7 7-7 7" /></svg
+                ><span id="benefit">다음 초기화가 약 <strong>2시간</strong> 빨라져요.</span>
+              </div>
+            </div>
+          </div>
+          <p class="note">첫 요청으로 시작하는 5시간 한도 예시</p>
+        </section>
+      </div>
+    </div>
+    <main class="wrap">
+      <section class="walkthrough">
+        <div class="features">
+          <h2>Watcher 사용 방법</h2>
+          <article>
+            <span class="num" aria-hidden="true">1</span>
+            <div>
+              <h3>보낼 메시지를 정하세요</h3>
+              <p>
+                자동 전송은 기본적으로 꺼져 있습니다. Claude Code의 5시간 한도나 Codex의 5시간·주간 한도 중
+                계정에 맞는 항목을 선택하고 첫 메시지를 저장하세요.
+              </p>
+            </div>
+          </article>
+          <article>
+            <span class="num" aria-hidden="true">2</span>
+            <div>
+              <h3>Watcher가 초기화를 확인합니다</h3>
+              <p>
+                사용량을 다시 조회해 한도가 풀리고 전송이 가능한지 확인합니다. 제때 보내려면 Watcher를 실행해
+                두고 컴퓨터가 인터넷에 연결된 상태로 깨어 있어야 합니다.
+              </p>
+            </div>
+          </article>
+          <article>
+            <span class="num" aria-hidden="true">3</span>
+            <div>
+              <h3>새 대화에 한 번만 보냅니다</h3>
+              <p>
+                초기화 한 번에 메시지 한 건을 보냅니다. 기존 작업은 그대로 둡니다. 메시지와 응답은 구독
+                사용량을 소모하며, 한도 총량이나 고정된 초기화 시각은 바뀌지 않습니다.
+              </p>
+            </div>
+          </article>
+          <div class="setup">
+            <a href="https://github.com/hobbychive/Watcher/blob/main/docs/README.ko.md#자동-전송"
+              >자동 전송 설정 방법
+              <svg
+                aria-hidden="true"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 19 19 5M6 5h13v13" /></svg
+            ></a>
+          </div>
+        </div>
+        <figure>
+          <a class="preview" href="../media/dashboard-ko.png" aria-label="대시보드 화면 원본 열기">
+            <span class="frame" aria-hidden="true"><i></i><i></i><i></i></span>
+            <img
+              src="../media/dashboard-ko.png"
+              width="1080"
+              height="748"
+              fetchpriority="high"
+              alt="Claude Code 사용량과 Codex 5시간·주간 한도를 예시 데이터로 보여 주는 Watcher 대시보드"
+            />
+          </a>
+          <figcaption>
+            예시 데이터<span>·</span
+            ><a href="../media/dashboard-ko.png"
+              >크게 보기
+              <svg
+                aria-hidden="true"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 19 19 5M6 5h13v13" /></svg
+            ></a>
+          </figcaption>
+        </figure>
+      </section>
+      <section id="download" aria-label="다운로드">
+        <div class="release">
+          <div>
+            <h2>Watcher 다운로드</h2>
+            <p>
+              사용할 CLI를 설치하고 구독 계정으로 로그인하세요. Watcher가 기존 로그인을 사용합니다. 두 서비스
+              중 하나만 사용해도 됩니다.
+            </p>
+          </div>
+          <a href="https://github.com/hobbychive/Watcher/releases/tag/v1.0.1"
+            >v1.0.1 · 릴리스 노트
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
+        </div>
+        <div class="builds">
+          <article>
+            <div class="os">
+              <svg
+                aria-hidden="true"
+                width="25"
+                height="25"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M4 4h16a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 18H4a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 4 4Zm5 17h6m-3-3v3M3 14h18"
+                />
+              </svg>
+              <div>
+                <h3>macOS 12 이상</h3>
+                <p>Apple Silicon 및 Intel</p>
+              </div>
+            </div>
+            <p>
+              Watcher를 응용 프로그램 폴더에 복사한 뒤 실행하세요. 로컬 서명만 적용돼 있고 Apple 공증을 받지
+              않아 macOS가 실행을 차단할 수 있습니다.
+            </p>
+            <a
+              class="button"
+              href="https://github.com/hobbychive/Watcher/releases/download/v1.0.1/Watcher_1.0.1_universal.dmg"
+              aria-label="macOS 12 이상 · DMG 받기"
+              ><svg
+                aria-hidden="true"
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4" /></svg
+              >DMG 받기</a
+            >
+          </article>
+          <article>
+            <div class="os">
+              <svg
+                aria-hidden="true"
+                width="25"
+                height="25"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M3 4.7 10.5 3.7v7H3v-6ZM13.3 3.3 21 2.2v8.5h-7.7V3.3ZM3 13.3h7.5v7L3 19.3ZM13.3 13.3H21v8.5l-7.7-1.1Z"
+                />
+              </svg>
+              <div>
+                <h3>Windows 10 또는 11</h3>
+                <p>x64 · WebView2 필요</p>
+              </div>
+            </div>
+            <p>
+              설치 파일에 코드 서명이 없어 Windows가 실행을 차단할 수 있습니다. macOS에서 빌드하고 구성 파일을
+              검증했으며 Windows 실기기 테스트는 아직 진행하지 않았습니다.
+            </p>
+            <a
+              class="button"
+              href="https://github.com/hobbychive/Watcher/releases/download/v1.0.1/Watcher_1.0.1_x64-setup.exe"
+              aria-label="Windows 10 또는 11 · EXE 받기"
+              ><svg
+                aria-hidden="true"
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4" /></svg
+              >EXE 받기</a
+            >
+          </article>
+        </div>
+        <div class="references">
+          <a href="https://github.com/hobbychive/Watcher/blob/main/docs/README.ko.md"
+            >설치 가이드
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
+          <a href="https://github.com/hobbychive/Watcher/releases/download/v1.0.1/SHA256SUMS"
+            >SHA-256 체크섬
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
+          <a href="https://github.com/hobbychive/Watcher/blob/main/docs/development.md"
+            >소스에서 빌드
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <div class="byline">
+        <img width="26" height="26" src="../media/watcher.png" alt="" />hobbychive의 독립 오픈소스
+        프로젝트입니다.
+      </div>
+      <nav aria-label="Watcher 관련 링크">
+        <a href="https://github.com/hobbychive/Watcher/blob/main/docs/privacy.md"
+          >개인정보와 기록 정리
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M5 19 19 5M6 5h13v13" /></svg></a
+        ><a href="https://github.com/openai/codex/discussions/71506"
+          >GitHub에서 의견 나누기
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M5 19 19 5M6 5h13v13" /></svg
+        ></a>
+      </nav>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Watcher — Start your next Claude Code or Codex window while you’re away</title>
+    <meta
+      name="description"
+      content="Close the gap between a reset and your first request. Watcher can send a prompt through Claude Code or Codex CLI to start your next usage window while you’re away."
+    />
+    <meta name="theme-color" content="#090a20" />
+    <link rel="canonical" href="https://hobbychive.github.io/Watcher/" />
+    <link rel="alternate" hreflang="en" href="https://hobbychive.github.io/Watcher/" />
+    <link rel="alternate" hreflang="ko" href="https://hobbychive.github.io/Watcher/ko/" />
+    <link rel="alternate" hreflang="x-default" href="https://hobbychive.github.io/Watcher/" />
+    <link rel="icon" type="image/png" href="./media/watcher.png" />
+    <link rel="stylesheet" href="./style.css" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Watcher" />
+    <meta
+      property="og:title"
+      content="Watcher — Start your next Claude Code or Codex window while you’re away"
+    />
+    <meta
+      property="og:description"
+      content="Close the gap between a reset and your first request. Watcher can send a prompt through Claude Code or Codex CLI to start your next usage window while you’re away."
+    />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://hobbychive.github.io/Watcher/" />
+    <meta property="og:image" content="https://hobbychive.github.io/Watcher/media/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="After a 9 AM reset, Watcher sends the first prompt at 9 AM. The next reset is around 2 PM, about two hours sooner than if you sent it at 11 AM."
+    />
+    <meta
+      name="twitter:image:alt"
+      content="After a 9 AM reset, Watcher sends the first prompt at 9 AM. The next reset is around 2 PM, about two hours sooner than if you sent it at 11 AM."
+    />
+    <script defer src="./example.js"></script>
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://hobbychive.github.io/Watcher/media/share.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Watcher",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS 12+, Windows 10/11 x64",
+        "softwareVersion": "1.0.1",
+        "url": "https://hobbychive.github.io/Watcher/",
+        "image": "https://hobbychive.github.io/Watcher/media/dashboard.png",
+        "description": "Close the gap between a reset and your first request. Watcher can send a prompt through Claude Code or Codex CLI to start your next usage window while you’re away.",
+        "license": "https://github.com/hobbychive/Watcher/blob/main/LICENSE",
+        "inLanguage": ["en", "ko"],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "downloadUrl": "https://github.com/hobbychive/Watcher/releases/tag/v1.0.1"
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="sky">
+      <header class="wrap">
+        <a class="brand" href="./"><img src="./media/watcher.png" alt="" width="40" height="40" />Watcher</a>
+        <nav aria-label="Main">
+          <span class="guide"
+            ><a href="https://github.com/hobbychive/Watcher#get-started"
+              >Setup guide
+              <svg
+                aria-hidden="true"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 19 19 5M6 5h13v13" /></svg></a
+          ></span>
+          <a class="lang" href="./ko/" lang="ko" hreflang="ko"
+            ><svg
+              aria-hidden="true"
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM2.5 12h19M12 2.5c-5.2 4.1-5.2 14.9 0 19 5.2-4.1 5.2-14.9 0-19Z"
+              /></svg
+            >한국어</a
+          >
+        </nav>
+      </header>
+      <div class="wrap hero" id="main" tabindex="-1">
+        <section class="intro">
+          <h1>Start the clock<br /><span>while you’re away.</span></h1>
+          <p>
+            If your five hours start with the first request, Watcher can send it for you after a reset in
+            Claude Code or Codex CLI. Time away then counts toward the next reset.
+          </p>
+          <div class="actions">
+            <a class="primary" href="#download"
+              ><svg
+                aria-hidden="true"
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4" /></svg
+              >Download Watcher</a
+            >
+            <a href="https://github.com/hobbychive/Watcher"
+              >View on GitHub
+              <svg
+                aria-hidden="true"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 19 19 5M6 5h13v13" /></svg
+            ></a>
+          </div>
+          <div class="license">
+            macOS · Windows · Open source <span>·</span>
+            <a href="https://github.com/hobbychive/Watcher/blob/main/LICENSE">MIT</a>
+          </div>
+        </section>
+        <section class="comparison" aria-label="Five-hour example starting on first use">
+          <div class="example-box">
+            <div class="schedule">
+              <b
+                ><svg
+                  aria-hidden="true"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M22 12A10 10 0 1 1 2 12a10 10 0 1 1 20 0ZM12 6v6l4 2" />
+                </svg>
+                9 AM reset</b
+              >
+              <label for="return-hour"
+                >Back at<select disabled name="return-hour" id="return-hour">
+                  <option value="1">10 AM</option>
+                  <option value="2" selected>11 AM</option>
+                  <option value="3">12 PM</option>
+                  <option value="4">1 PM</option>
+                </select></label
+              >
+            </div>
+            <div id="times" aria-live="polite" aria-atomic="true">
+              <div class="time-row manual">
+                <div class="pair">
+                  <span>You send at <b id="send-at">11 AM</b></span
+                  ><span>Next reset <b id="reset-at">4 PM</b></span>
+                </div>
+                <div class="bar" aria-hidden="true">
+                  <span id="delay">2h idle</span><span class="run">5 hours</span>
+                </div>
+              </div>
+              <div class="time-row auto">
+                <div class="pair">
+                  <span>Watcher sends at <b>9 AM</b></span
+                  ><span>Next reset <b>2 PM</b></span>
+                </div>
+                <div class="bar" aria-hidden="true"><span class="run">5 hours</span></div>
+              </div>
+              <div class="result">
+                <svg
+                  aria-hidden="true"
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 12h16m-7-7 7 7-7 7" /></svg
+                ><span id="benefit">Your next reset is about <strong>2 hours earlier.</strong></span>
+              </div>
+            </div>
+          </div>
+          <p class="note">Example for a five-hour limit that starts on first use</p>
+        </section>
+      </div>
+    </div>
+    <main class="wrap">
+      <section class="walkthrough">
+        <div class="features">
+          <h2>How Watcher works</h2>
+          <article>
+            <span class="num" aria-hidden="true">1</span>
+            <div>
+              <h3>Choose your first message</h3>
+              <p>
+                Auto-send is off by default. Save a prompt and pick a limit your account reports. Watcher
+                supports Claude Code’s five-hour limit and Codex’s five-hour and weekly limits.
+              </p>
+            </div>
+          </article>
+          <article>
+            <span class="num" aria-hidden="true">2</span>
+            <div>
+              <h3>Watcher confirms the reset</h3>
+              <p>
+                Watcher checks for a drop in usage and confirms you can send again. For timely delivery, keep
+                Watcher running and your computer awake and online.
+              </p>
+            </div>
+          </article>
+          <article>
+            <span class="num" aria-hidden="true">3</span>
+            <div>
+              <h3>One message in a fresh chat</h3>
+              <p>
+                Watcher sends once per reset and leaves existing tasks alone. The message and reply use quota.
+                The size of your allowance and any fixed reset times stay the same.
+              </p>
+            </div>
+          </article>
+          <div class="setup">
+            <a href="https://github.com/hobbychive/Watcher#optional-auto-send"
+              >Set up auto-send
+              <svg
+                aria-hidden="true"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 19 19 5M6 5h13v13" /></svg
+            ></a>
+          </div>
+        </div>
+        <figure>
+          <a class="preview" href="./media/dashboard.png" aria-label="Open full-size screenshot">
+            <span class="frame" aria-hidden="true"><i></i><i></i><i></i></span>
+            <img
+              src="./media/dashboard.png"
+              width="1080"
+              height="748"
+              fetchpriority="high"
+              alt="Watcher dashboard showing sample Claude Code usage and Codex five-hour and weekly limits."
+            />
+          </a>
+          <figcaption>
+            Sample data<span>·</span
+            ><a href="./media/dashboard.png"
+              >View full size
+              <svg
+                aria-hidden="true"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 19 19 5M6 5h13v13" /></svg
+            ></a>
+          </figcaption>
+        </figure>
+      </section>
+      <section id="download" aria-label="Downloads">
+        <div class="release">
+          <div>
+            <h2>Get Watcher</h2>
+            <p>
+              Install either CLI and sign in with your subscription. Watcher uses that login. You can monitor
+              one service or both.
+            </p>
+          </div>
+          <a href="https://github.com/hobbychive/Watcher/releases/tag/v1.0.1"
+            >v1.0.1 · Release notes
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
+        </div>
+        <div class="builds">
+          <article>
+            <div class="os">
+              <svg
+                aria-hidden="true"
+                width="25"
+                height="25"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M4 4h16a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 18H4a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 4 4Zm5 17h6m-3-3v3M3 14h18"
+                />
+              </svg>
+              <div>
+                <h3>macOS 12 or later</h3>
+                <p>Apple Silicon and Intel</p>
+              </div>
+            </div>
+            <p>
+              Drag Watcher to Applications before opening it. The app has an ad hoc signature and no Apple
+              notarization, so macOS may block it.
+            </p>
+            <a
+              class="button"
+              href="https://github.com/hobbychive/Watcher/releases/download/v1.0.1/Watcher_1.0.1_universal.dmg"
+              aria-label="macOS 12 or later · Download .dmg"
+              ><svg
+                aria-hidden="true"
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4" /></svg
+              >Download .dmg</a
+            >
+          </article>
+          <article>
+            <div class="os">
+              <svg
+                aria-hidden="true"
+                width="25"
+                height="25"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M3 4.7 10.5 3.7v7H3v-6ZM13.3 3.3 21 2.2v8.5h-7.7V3.3ZM3 13.3h7.5v7L3 19.3ZM13.3 13.3H21v8.5l-7.7-1.1Z"
+                />
+              </svg>
+              <div>
+                <h3>Windows 10 or 11</h3>
+                <p>x64 · WebView2 required</p>
+              </div>
+            </div>
+            <p>
+              The installer is unsigned and Windows may block it. The package was built and inspected on
+              macOS. Testing on Windows is still pending.
+            </p>
+            <a
+              class="button"
+              href="https://github.com/hobbychive/Watcher/releases/download/v1.0.1/Watcher_1.0.1_x64-setup.exe"
+              aria-label="Windows 10 or 11 · Download .exe"
+              ><svg
+                aria-hidden="true"
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4" /></svg
+              >Download .exe</a
+            >
+          </article>
+        </div>
+        <div class="references">
+          <a href="https://github.com/hobbychive/Watcher#get-started"
+            >Setup guide
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
+          <a href="https://github.com/hobbychive/Watcher/releases/download/v1.0.1/SHA256SUMS"
+            >SHA-256 checksums
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
+          <a href="https://github.com/hobbychive/Watcher/blob/main/docs/development.md"
+            >Build from source
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <div class="byline">
+        <img width="26" height="26" src="./media/watcher.png" alt="" />An independent project by hobbychive.
+      </div>
+      <nav aria-label="More about Watcher">
+        <a href="https://github.com/hobbychive/Watcher/blob/main/docs/privacy.md"
+          >Privacy and cleanup
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M5 19 19 5M6 5h13v13" /></svg></a
+        ><a href="https://github.com/openai/codex/discussions/71506"
+          >Discuss on GitHub
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M5 19 19 5M6 5h13v13" /></svg
+        ></a>
+      </nav>
+    </footer>
+  </body>
+</html>

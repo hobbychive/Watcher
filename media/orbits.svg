@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 760" fill="none" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="band" gradientUnits="userSpaceOnUse" x1="106" y1="653" x2="974" y2="58">
+      <stop stop-color="#736aee" stop-opacity="0"/><stop offset=".18" stop-color="#b6abff" stop-opacity=".6"/><stop offset=".65" stop-color="#c6bbff" stop-opacity=".18"/><stop offset=".93" stop-color="#dccaff" stop-opacity=".7"/><stop offset="1" stop-color="#8282ff" stop-opacity=".26"/>
+    </linearGradient>
+    <path id="star" fill="#e0d9ff" d="M0-17Q1-1 17 0Q1 1 0 17Q-1 1-17 0Q-1-1 0-17"/>
+    <radialGradient id="glow">
+      <stop stop-color="#af9bff" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#856dff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g stroke="url(#band)" transform="rotate(-29 517 383)">
+    <ellipse cx="517" cy="383" rx="532" ry="198"/>
+    <ellipse cx="517" cy="383" rx="586" ry="242" opacity=".43"/>
+  </g>
+  <ellipse cx="556" cy="380" rx="431" ry="301" stroke="#b6abff" stroke-opacity=".18" transform="rotate(25 556 380)"/>
+  <circle cx="691" cy="68" r="36" fill="url(#glow)"/>
+  <use href="#star" transform="translate(691 68)"/>
+  <use href="#star" transform="translate(228 104) scale(.63)"/>
+  <use href="#star" transform="translate(136 591) scale(.52)"/>
+  <circle cx="304" cy="673" r="26" fill="url(#glow)"/>
+  <use href="#star" transform="translate(304 673) scale(.64)"/>
+  <use href="#star" transform="translate(801 652) scale(.78)"/>
+</svg>
