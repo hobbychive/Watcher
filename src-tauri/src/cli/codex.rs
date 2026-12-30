@@ -228,7 +228,7 @@ pub async fn send(
     account: &str,
     expected_periods: &[Period],
     text: &str,
-    permitted: impl FnOnce() -> bool,
+    permitted: impl FnOnce(&Sample) -> bool,
 ) -> Result<super::SendReceipt> {
     let fresh = read(client, String::new()).await?;
     if fresh.account != account {
@@ -254,7 +254,7 @@ pub async fn send(
     };
     let db = path_option("sqlite_home", "db")?;
     let logs = path_option("log_dir", "logs")?;
-    if !permitted() {
+    if !permitted(&fresh.sample) {
         return Err(Failure::Changed);
     }
     let output = client

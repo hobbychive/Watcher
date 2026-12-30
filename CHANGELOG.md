@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.3](https://github.com/hobbychive/Watcher/releases/tag/v1.1.3) · 2026-12-30
+
+- Send once on the first eligible check after wake or reconnection, even more than five hours after a tracked reset if the next five-hour window is still unused. Keep the original deadline for duplicate prevention.
+- Recover a saved Claude timer from v1.1.2 when the same account’s latest successful send and usage records match. Recheck current limits before sending.
+- Recognize the end of a Claude five-hour window that still shows 0% after a successful automatic message. Watcher must observe the new timer before it ends and confirm that the window is idle afterward.
+- Show the last successful Claude usage check when the five-hour timer is idle. Keep the normal expiry rules for weekly resets and windows already in use.
+
 ## [1.1.2](https://github.com/hobbychive/Watcher/releases/tag/v1.1.2) · 2026-12-29
 
 - Keep scheduled wakes optional and require external power by default on macOS and Windows. Show the current source, cancel Watcher’s wake on battery or uncertain power, and recalculate on reconnection. Allow users to opt out of the power condition.

@@ -425,7 +425,7 @@ impl Client {
         expected_periods: &[crate::model::Period],
         message: &str,
         area: &crate::private_run::PrivateRun,
-        permitted: impl FnOnce() -> bool,
+        permitted: impl FnOnce(Option<&crate::model::Sample>) -> bool,
     ) -> Result<SendReceipt> {
         if message.trim().is_empty()
             || message.trim_start().starts_with('/')
@@ -435,16 +435,20 @@ impl Client {
             return Err(Failure::Changed);
         }
         area.ready().map_err(|_| Failure::Isolation)?;
-        let permitted = || area.ready().is_ok() && permitted();
+        let permitted =
+            |sample: Option<&crate::model::Sample>| area.ready().is_ok() && permitted(sample);
         let mut isolated = self.clone();
         isolated.run_root = Some(area.root());
         isolated.cwd = area.root().join("work");
         match self.service {
-            Service::Claude => claude::send(&isolated, account, message, permitted)
+            Service::Claude => claude::send(&isolated, account, message, || permitted(None))
                 .await
                 .map(|()| SendReceipt::default()),
             Service::Codex => {
-                codex::send(&isolated, account, expected_periods, message, permitted).await
+                codex::send(&isolated, account, expected_periods, message, |sample| {
+                    permitted(Some(sample))
+                })
+                .await
             }
         }
     }

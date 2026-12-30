@@ -218,6 +218,12 @@ pub struct Window {
     pub resets_at: Option<i64>,
 }
 
+impl Window {
+    pub fn is_idle_five_hour(&self) -> bool {
+        self.period == Period::FiveHour && self.used == 0 && self.resets_at.is_none()
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Sample {
@@ -226,6 +232,12 @@ pub struct Sample {
     pub plan: String,
     pub windows: Vec<Window>,
     pub available: Option<bool>,
+}
+
+impl Sample {
+    pub fn idle_five_hour(&self) -> bool {
+        self.windows.iter().any(Window::is_idle_five_hour)
+    }
 }
 
 // Only compare stable fingerprints. Credentials, account names and raw CLI output stay out of the DB.

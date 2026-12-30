@@ -81,6 +81,12 @@
   "used": ["사용", "used"],
   "resets": ["{time} 초기화", "Resets {time}"],
   "unknownReset": ["초기화 시각 미정", "Reset time unknown"],
+  "claudeIdle": ["첫 요청 대기 중", "Waiting for first use"],
+  "claudeIdleHint": [
+    "Claude가 5시간 초기화 시각을 표시하지 않았습니다. 첫 메시지로 주기가 시작되며 사용량 조회만으로는 시작되지 않습니다.",
+    "Claude shows no five-hour timer. The first message starts the window. Checking usage does not start it."
+  ],
+  "quotaChecked": ["{time} 조회 완료", "Checked {time}"],
   "cli": ["CLI 연결", "CLI connection"],
   "reading": ["조회 중", "Checking"],
   "monitor": ["{service} 감시", "Monitor {service}"],
@@ -276,8 +282,8 @@
   ],
   "authorizeAction": ["관리자 승인 요청", "Request approval"],
   "wakePolicy": [
-    "이미 깨어 있거나 직접 깨우면 배터리에서도 전송 조건을 확인합니다. Watcher는 절전을 막거나 강제로 재우지 않습니다.",
-    "While awake or after a manual wake, Watcher checks whether it can send even on battery. It never blocks or forces sleep."
+    "복귀 후 첫 조회에서 5시간 한도가 초기화되고 새 주기가 아직 시작되지 않은 게 확인되면 자동 전송 규칙에 따라 바로 한 번 보냅니다. 배터리에서도 작동하며 절전을 막거나 강제로 재우지 않습니다.",
+    "If the first check after wake confirms a reset and the new five-hour window is still idle, Watcher sends once under your auto-send rule. This works on battery. Watcher never blocks or forces sleep."
   ],
   "notifications": ["시스템 알림", "System notifications"],
   "notificationHint": [

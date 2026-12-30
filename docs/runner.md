@@ -12,7 +12,7 @@ The command-line edition runs without a desktop session. It has no inbound netwo
 2. Build from the release and initialize a **new private directory**. Skip the first two lines inside an existing checkout of this version.
 
 ```sh
-git clone --branch v1.1.2 --depth 1 https://github.com/hobbychive/Watcher.git
+git clone --branch v1.1.3 --depth 1 https://github.com/hobbychive/Watcher.git
 cd Watcher
 cargo build --release --locked --no-default-features --manifest-path src-tauri/Cargo.toml
 bin="$PWD/src-tauri/target/release/watcher"

@@ -112,6 +112,7 @@
   "연결 안 됨": "Not connected",
   "다시 로그인": "Sign in again",
   "해당 한도 주기가 지나 전송 대기를 종료했습니다.": "The pending send expired at the end of its allowance period.",
+  "전송 가능 시간이 지나 해당 자동 전송을 건너뛰었습니다.": "Watcher skipped this message because the delivery window expired.",
   "공식 도구가 있는 폴더를 열 수 없습니다. 환경설정에서 경로를 확인하세요.": "Could not open the tool folder. Check the path in Settings.",
   "조회 도중 시간이 크게 바뀌어 최신 사용량을 다시 확인합니다.": "The clock changed during a check. Watcher will read fresh limits shortly.",
   "전송 직전 계정이 바뀌어 자동 전송을 껐습니다.": "Auto-send was turned off because the account changed during the final check."

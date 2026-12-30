@@ -167,7 +167,7 @@ async fn both_senders_pass_text_only_as_stdin_and_isolate_all_outputs() {
                 &[Period::FiveHour, Period::Weekly],
                 message,
                 &area,
-                || true,
+                |_| true,
             )
             .await
             .unwrap();
@@ -199,7 +199,7 @@ async fn preflight_cancels_before_dispatch_when_account_or_rule_changes() {
                     &[Period::FiveHour, Period::Weekly],
                     "SECRET",
                     &area,
-                    || enabled,
+                    |_| enabled,
                 )
                 .await;
             if enabled {
@@ -234,7 +234,7 @@ async fn a_process_exit_code_alone_cannot_confirm_a_delivery() {
                 &[Period::FiveHour, Period::Weekly],
                 "SECRET",
                 &area,
-                || true,
+                |_| true,
             )
             .await;
         assert!(matches!(result, Err(Failure::Unconfirmed)));
@@ -288,7 +288,7 @@ async fn preflight_requires_all_previously_observed_limits() {
             &[Period::FiveHour, Period::Weekly],
             "SECRET",
             &area,
-            || true,
+            |_| true,
         )
         .await;
     assert!(matches!(result, Err(Failure::Changed)));
@@ -298,12 +298,33 @@ async fn preflight_requires_all_previously_observed_limits() {
 
 #[tokio::test]
 async fn resumed_host_confirms_fresh_limits_and_only_sends_once_across_restarts() {
+    for delay in [1800, 20_321] {
+        verify_codex_resume(delay, false).await;
+    }
+}
+
+#[tokio::test]
+async fn codex_resume_is_cancelled_when_the_last_read_shows_a_new_timer_at_zero() {
+    verify_codex_resume(20_321, true).await;
+}
+
+async fn verify_codex_resume(delay: i64, started_elsewhere: bool) {
     use crate::{delivery::run_check, engine::Engine, model::*};
     use std::sync::Mutex;
-    let script = codex_script().replace(
+    let mut script = codex_script().replace(
         "exec)\n",
         "exec)\n    echo attempt >> \"$(dirname \"$0\")/outgoing\"\n",
     );
+    if started_elsewhere {
+        let response = CODEX
+            .lines()
+            .find(|line| line.contains("ordinaryUsageAllowed"))
+            .unwrap();
+        let active = response.replacen("null", &(now() + 12_000).to_string(), 1);
+        script = script.replace(response, &format!(
+            "    if test -n \"$(printenv CODEX_SQLITE_HOME || true)\"; then\n{active}\n    else\n{response}\n    fi"
+        ));
+    }
     let f = fixture(Service::Codex, &script);
     let root = f.dir.path();
     let db = root.join("host.sqlite3");
@@ -324,17 +345,17 @@ async fn resumed_host_confirms_fresh_limits_and_only_sends_once_across_restarts(
             ..Default::default()
         };
         engine.save(cfg, engine.revision).unwrap();
-        let check = engine.begin(svc, false, false, at - 3600).unwrap();
+        let check = engine.begin(svc, false, false, at - delay - 1800).unwrap();
         let earlier = Reading {
             account: owner(svc),
             sample: Sample {
-                checked_at: at - 3600,
+                checked_at: at - delay - 1800,
                 version: "0.180.0".to_string(),
                 plan: "plus".to_string(),
                 windows: vec![Window {
                     period: Period::FiveHour,
                     used: 97,
-                    resets_at: Some(at - 1800),
+                    resets_at: Some(at - delay),
                 }],
                 available: Some(true),
             },
@@ -346,6 +367,105 @@ async fn resumed_host_confirms_fresh_limits_and_only_sends_once_across_restarts(
             .is_none());
     }
     assert!(!root.join("outgoing").exists());
+    for round in 0..2 {
+        let engine = Mutex::new(Engine::open(&db).unwrap());
+        let check = engine
+            .lock()
+            .unwrap()
+            .begin(svc, false, false, now())
+            .unwrap();
+        run_check(&engine, root, &root.join("usage-workspace"), check)
+            .await
+            .unwrap();
+        let engine = engine.lock().unwrap();
+        if started_elsewhere {
+            assert!(!root.join("outgoing").exists());
+            let status = engine.status(svc);
+            assert!(!status.pending && status.error.is_none());
+            if round == 0 {
+                let sample = status.sample.unwrap();
+                assert!(sample.windows[0].resets_at.is_some());
+                assert!(!sample.version.is_empty());
+            }
+            assert_eq!(fs::read_dir(root.join("deliveries")).unwrap().count(), 0);
+            continue;
+        }
+        let events = engine.history().unwrap();
+        assert_eq!(events.iter().filter(|a| a.kind == "sent").count(), 1);
+        assert!(events
+            .iter()
+            .all(|a| !a.detail.contains("Sample only") && !a.detail.contains("SECRET")));
+        assert_eq!(
+            fs::read_to_string(root.join("outgoing")).unwrap(),
+            "attempt\n"
+        );
+        assert_eq!(fs::read_dir(root.join("deliveries")).unwrap().count(), 0);
+    }
+}
+
+#[tokio::test]
+async fn claude_idle_after_a_timed_zero_dispatches_once_through_the_official_cli_flow() {
+    for delay in [300, 20_321] {
+        verify_claude_resume(delay).await;
+    }
+}
+
+async fn verify_claude_resume(delay: i64) {
+    use crate::{delivery::run_check, engine::Engine, model::*};
+    use std::sync::Mutex;
+    // A previously trusted workspace opens straight to the safe-mode prompt.
+    let start = CLAUDE.find("    printf '\\033[2J\\033[HTrust").unwrap();
+    let end = CLAUDE
+        .find("    printf '\\033[2J\\033[HClaude Code")
+        .unwrap();
+    let mut script = CLAUDE.replace(
+        "-p)\n",
+        "-p)\n    echo attempt >> \"$(dirname \"$0\")/outgoing\"\n",
+    );
+    script.replace_range(start..end, "");
+    let svc = Service::Claude;
+    let f = fixture(svc, &script);
+    let root = f.dir.path();
+    let db = root.join("host.sqlite3");
+    let at = now();
+    {
+        let mut e = Engine::open(&db).unwrap();
+        let mut cfg = e.data.settings.clone();
+        cfg.services.claude = Rule {
+            auto_send: true,
+            weekly: false,
+            message: "Temporary request".into(),
+            executable: root.join("claude").to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        e.save(cfg, e.revision).unwrap();
+        e.data.trackers.claude.account = Some(owner(svc));
+        let reset = at - delay;
+        e.data.trackers.claude.note_claude_send(reset - 17_700);
+        let check = e.begin(svc, false, false, reset - 600).unwrap();
+        let active = Reading {
+            account: owner(svc),
+            sample: Sample {
+                checked_at: reset - 600,
+                version: "2.1.358".into(),
+                plan: "team".into(),
+                windows: vec![
+                    Window {
+                        period: Period::FiveHour,
+                        used: 0,
+                        resets_at: Some(reset),
+                    },
+                    Window {
+                        period: Period::Weekly,
+                        used: 15,
+                        resets_at: Some(at + 200_000),
+                    },
+                ],
+                available: Some(true),
+            },
+        };
+        assert!(e.complete(&check, Ok(active)).unwrap().delivery.is_none());
+    }
     for _ in 0..2 {
         let engine = Mutex::new(Engine::open(&db).unwrap());
         let check = engine
@@ -356,16 +476,19 @@ async fn resumed_host_confirms_fresh_limits_and_only_sends_once_across_restarts(
         run_check(&engine, root, &root.join("usage-workspace"), check)
             .await
             .unwrap();
-        let events = engine.lock().unwrap().history().unwrap();
-        assert_eq!(events.iter().filter(|a| a.kind == "sent").count(), 1);
-        assert!(events
-            .iter()
-            .all(|a| !a.detail.contains("Sample only") && !a.detail.contains("SECRET")));
+        let e = engine.lock().unwrap();
+        assert!(e.status(svc).error.is_none());
+        assert!(!e.status(svc).pending);
         assert_eq!(
             fs::read_to_string(root.join("outgoing")).unwrap(),
             "attempt\n"
         );
         assert_eq!(fs::read_dir(root.join("deliveries")).unwrap().count(), 0);
+        let entries = e.history().unwrap();
+        assert_eq!(entries.iter().filter(|a| a.kind == "reset").count(), 1);
+        assert!(entries.iter().all(|a| a.kind != "sent"
+            && !a.detail.contains("Temporary request")
+            && !a.detail.contains("SECRET")));
     }
 }
 

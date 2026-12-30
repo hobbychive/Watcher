@@ -663,6 +663,27 @@ mod tests {
     }
 
     #[test]
+    fn distinguishes_a_zero_percent_timer_across_midnight_from_an_idle_session() {
+        let at = ts("2026-12-29T22:20:00+09:00");
+        let weekly = "Current week (all models)\n15% used\nResets Jan 2 at 7am (Asia/Seoul)";
+        let active = parse_screen(
+            &format!("Current session\n0% used\nResets 3am (Asia/Seoul)\n{weekly}"),
+            at,
+        )
+        .unwrap();
+        let reset = ts("2026-12-30T03:00:00+09:00");
+        assert_eq!(active[0].used, 0);
+        assert_eq!(active[0].resets_at, Some(reset));
+        for idle in ["You haven't used your session yet", "0% used"] {
+            let expired =
+                parse_screen(&format!("Current session\n{idle}\n{weekly}"), reset + 360).unwrap();
+            assert_eq!(expired[0].used, 0);
+            assert_eq!(expired[0].resets_at, None);
+            assert_eq!(expired[1], active[1]);
+        }
+    }
+
+    #[test]
     fn local_clock_midnight_and_year_rollover() {
         let at = ts("2026-12-31T22:00:00+09:00");
         let sample="Current session\n ━━ 31% used\n Resets 12:30am (Asia/Seoul)\nCurrent week (all models)\n ━━━ 20% left\n Resets Jan 3 at 7am (Asia/Seoul)\nCurrent week (Sonnet only)\n 100% used";

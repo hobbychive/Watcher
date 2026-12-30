@@ -3,7 +3,7 @@
 use crate::{
     cli::{Client, Failure},
     engine::{Check, Engine},
-    model::now,
+    model::{now, Reading, Sample},
 };
 use std::{fs, path::Path, sync::Mutex};
 
@@ -59,6 +59,7 @@ pub(crate) async fn run_check(
         let area = lock().prepare(base).ok();
         let mut claim = None;
         let mut stale = false;
+        let mut started_elsewhere = None;
         let result = match (&client, &area) {
             (Some(client), Some(area)) => {
                 client
@@ -67,23 +68,36 @@ pub(crate) async fn run_check(
                         &job.expected_periods,
                         &check.rule.message,
                         area,
-                        || {
+                        |preflight| {
                             let mut e = lock();
                             // Wall time can advance by hours while a subprocess
                             // is suspended. Never dispatch from a stale sample.
                             let at = now();
-                            if job.resets.iter().any(|r| {
-                                !(0..r.period.seconds()).contains(&at.saturating_sub(r.at))
-                            }) || !e.data.trackers.get(svc).status.sample.as_ref().is_some_and(
-                                |s| {
-                                    fresh(s.checked_at, at)
-                                        && s.windows
-                                            .iter()
-                                            .all(|w| w.resets_at.is_none_or(|t| t > at))
-                                },
-                            ) {
+                            let valid = |s: &Sample| {
+                                fresh(s.checked_at, at)
+                                    && s.available == Some(true)
+                                    && s.windows.iter().all(|w| w.resets_at.is_none_or(|t| t > at))
+                            };
+                            let original = e.data.trackers.get(svc).status.sample.as_ref();
+                            let Some(original) = original.filter(|s| {
+                                valid(s) && job.resets.iter().all(|r| r.valid_for(s, at))
+                            }) else {
                                 stale = true;
                                 return false;
+                            };
+                            // Codex can report another device's first turn
+                            // between the normal read and the final account check.
+                            if let Some(latest) = preflight {
+                                if !valid(latest) || latest.checked_at < original.checked_at {
+                                    stale = true;
+                                    return false;
+                                }
+                                if !job.resets.iter().all(|r| r.valid_for(latest, at)) {
+                                    let mut updated = latest.clone();
+                                    updated.version.clone_from(&original.version);
+                                    started_elsewhere = Some(updated);
+                                    return false;
+                                }
                             }
                             claim = Some(e.claim(&check, &job));
                             matches!(claim, Some(Ok(true)))
@@ -99,6 +113,21 @@ pub(crate) async fn run_check(
             match claim {
                 Some(Err(error)) => return Err(error),
                 None if engine.still_current(&check) => {
+                    if let Some(sample) = started_elsewhere {
+                        // Withdraw the idle intent durably. A separate weekly
+                        // trigger, if any, needs its own fresh preflight.
+                        let updated = engine.complete(
+                            &check,
+                            Ok(Reading {
+                                account: job.account,
+                                sample,
+                            }),
+                        )?;
+                        if updated.delivery.is_some() {
+                            engine.data.trackers.get_mut(svc).status.next_check = None;
+                        }
+                        return Ok(updated.notification.or(notification));
+                    }
                     // No child received a prompt. Record the problem, keep
                     // the pending reset, and retry a fresh read on schedule.
                     let failure = if stale {

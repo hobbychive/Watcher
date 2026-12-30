@@ -186,9 +186,9 @@ export function Preferences({
                 </button>
               )}
             </Row>
-            <div className="instructions">{t('wakePolicy')}</div>
           </>
         )}
+        <div className="instructions">{t('wakePolicy')}</div>
       </section>
       <h2 className="form-heading">{t('accountSettings')}</h2>
       <div className="panel form-panel">

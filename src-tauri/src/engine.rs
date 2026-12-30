@@ -190,10 +190,14 @@ impl Engine {
     ) -> Option<Check> {
         let cfg = &self.data.settings;
         let rule = cfg.services.get(service);
-        let state = &self.data.trackers.get(service).status;
         if self.stopping || cfg.paused || !rule.monitor || *self.busy.get(service) {
             return None;
         }
+        let tracker = self.data.trackers.get_mut(service);
+        if !manual {
+            tracker.poll_after_gap(rule, at);
+        }
+        let state = &tracker.status;
         if consent && (service != Service::Claude || !state.needs_trust) {
             return None;
         }
@@ -265,13 +269,6 @@ impl Engine {
                         },
                     ));
                 }
-                if changes.expired {
-                    entries.push(Entry::new(
-                        svc,
-                        "info",
-                        "해당 한도 주기가 지나 전송 대기를 종료했습니다.",
-                    ));
-                }
                 if !changes.resets.is_empty() {
                     let labels = changes
                         .resets
@@ -288,6 +285,13 @@ impl Engine {
                     if next.settings.notifications {
                         result.notification = Some(detail);
                     }
+                }
+                if changes.expired {
+                    entries.push(Entry::new(
+                        svc,
+                        "info",
+                        "전송 가능 시간이 지나 해당 자동 전송을 건너뛰었습니다.",
+                    ));
                 }
                 if !changes.ready.is_empty() {
                     tracker.stage(&changes.ready);
@@ -456,6 +460,18 @@ impl Engine {
         }
         let mut next = None;
         let svc = delivery.service;
+        let tracker = self.data.trackers.get(svc);
+        let last = tracker
+            .status
+            .sample
+            .as_ref()
+            .and_then(|s| s.windows.iter().find(|w| w.period == Period::FiveHour));
+        let before = send
+            .as_ref()
+            .ok()
+            .and_then(|receipt| receipt.five_hour_before_send.as_ref().or(last))
+            .cloned();
+        let finished = now();
         // Never clean a template edited after dispatch began, including a change made from the tray.
         let mut consumed = check.rule.clone();
         consumed.auto_send = false;
@@ -469,6 +485,28 @@ impl Engine {
             rule.message.clear();
             data.trackers.get_mut(svc).disarm();
             next = Some(data);
+        } else if svc == Service::Claude
+            && error.is_none()
+            && check.rule.auto_send
+            && check.rule.five_hour
+            && !check.rule.forget_after_send
+            && !check.rule.exhausted_only
+            && self.still_current(check)
+            && tracker.account.as_ref() == Some(&delivery.account)
+            && before
+                .as_ref()
+                .is_some_and(|w| w.used == 0 && w.resets_at.is_none())
+        {
+            // Persist the eligibility evidence atomically with the success
+            // receipt. A crash or an unknown delivery cannot arm a new timer.
+            let started = self.store.claude_dispatch_time(delivery)?;
+            if let Some(sent) = started.filter(|started| {
+                (0..Period::FiveHour.seconds()).contains(&finished.saturating_sub(*started))
+            }) {
+                let mut data = self.data.clone();
+                data.trackers.claude.note_claude_send(sent);
+                next = Some(data);
+            }
         }
         self.store.finish(
             delivery,
@@ -477,30 +515,25 @@ impl Engine {
             next.as_ref(),
         )?;
         if let Some(data) = next {
+            if data.settings != self.data.settings {
+                self.revision += 1;
+            }
             self.data = data;
-            self.revision += 1;
         }
         // A successful CLI reply is not proof of a fresh usage window. Keep
         // this status in memory only, even when activity recording is off.
-        if let (Ok(receipt), true) = (send, self.still_current(check)) {
+        if let (Some(w), true) = (before, self.still_current(check)) {
             let status = &mut self.data.trackers.get_mut(svc).status;
-            let last = status
-                .sample
-                .as_ref()
-                .and_then(|s| s.windows.iter().find(|w| w.period == Period::FiveHour));
-            if let Some(w) = receipt.five_hour_before_send.as_ref().or(last) {
-                let at = now();
-                let obs = if w.resets_at.is_some() {
-                    TimerObservation::AlreadyRunning
-                } else if w.used > 0 {
-                    TimerObservation::Unconfirmed
-                } else {
-                    let early = at + 15;
-                    status.next_check = Some(status.next_check.unwrap_or(early).min(early));
-                    TimerObservation::Checking
-                };
-                *self.observations.get_mut(svc) = Some((at, obs));
-            }
+            let obs = if w.resets_at.is_some() {
+                TimerObservation::AlreadyRunning
+            } else if w.used > 0 {
+                TimerObservation::Unconfirmed
+            } else {
+                let early = finished + 15;
+                status.next_check = Some(status.next_check.unwrap_or(early).min(early));
+                TimerObservation::Checking
+            };
+            *self.observations.get_mut(svc) = Some((finished, obs));
         }
         Ok(())
     }

@@ -75,7 +75,7 @@ function fixture(): Dashboard {
       { id: 2, at: at - 2818, service: 'claude', kind: 'connected', detail: 'CLI 연결 및 한도 확인' },
       { id: 1, at: at - 2920, service: null, kind: 'settings', detail: '전체 감시 재시작' },
     ],
-    version: '1.1.2',
+    version: '1.1.3',
     platform: 'macos',
     autoStart: false,
     wake: {
@@ -111,6 +111,10 @@ async function open(page: Page, initial = fixture()) {
     // Supply native status changes independently of the form under test.
     window.addEventListener('test:wake', event => {
       state.wake = (event as CustomEvent<Dashboard['wake']>).detail
+      handler()
+    })
+    window.addEventListener('test:claudeStatus', event => {
+      Object.assign(state.providers.claude, (event as CustomEvent<Partial<Status>>).detail)
       handler()
     })
     Object.assign(window, {
@@ -326,6 +330,104 @@ test('a missing weekly reading never invents a Claude quota', async ({ page }) =
   await expect(claude.getByRole('meter')).toHaveCount(1)
   await expect(claude.getByRole('meter')).toHaveAccessibleName('5시간 사용률')
   await expect(claude.getByText('주간 한도')).toHaveCount(0)
+})
+
+for (const language of ['ko', 'en'] as const) {
+  test(`idle Claude shows one first-use hint and the real weekly countdown in ${language}`, async ({
+    page,
+  }) => {
+    const state = fixture()
+    state.settings.language = language
+    state.settings.services.claude.autoSend = true
+    state.settings.services.claude.message = 'test'
+    const sample = state.providers.claude.sample!
+    sample.windows = [
+      { period: 'fiveHour', used: 0, resetsAt: null },
+      { period: 'weekly', used: 15, resetsAt: at + 190800 },
+    ]
+    if (language === 'en') state.settings.usageView.claude = 'remaining'
+    await open(page, state)
+    const card = page.getByRole('region', { name: 'Claude Code' })
+    const notes = card.locator('.bar-note')
+    await expect(notes.first()).toContainText(
+      language === 'ko' ? '첫 요청 대기 중' : 'Waiting for first use',
+    )
+    const checked = notes.first().locator('time')
+    await expect(checked).toHaveText(language === 'ko' ? '19:59:14 조회 완료' : 'Checked 19:59:14')
+    await expect(checked).toHaveAttribute('datetime', new Date(sample.checkedAt * 1000).toISOString())
+    await expect(notes.last()).toContainText(language === 'ko' ? '남음' : 'left')
+    await expect(card.getByRole('meter').first()).toHaveAttribute(
+      'aria-valuenow',
+      language === 'ko' ? '0' : '100',
+    )
+    await capture(page, 'claude-idle-' + language)
+    await page.setViewportSize({ width: 830, height: 610 })
+    await expect(notes.first()).toBeVisible()
+    expect(await notes.first().evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await capture(page, 'claude-idle-compact-' + language)
+  })
+}
+
+test('an idle Claude clock follows successful Claude reads even when the readings are identical', async ({
+  page,
+}) => {
+  const state = fixture()
+  const sample = state.providers.claude.sample!
+  sample.windows[0] = { period: 'fiveHour', used: 0, resetsAt: null }
+  sample.checkedAt = at - 305
+  state.providers.claude.lastAttempt = at - 305
+  state.providers.codex.lastAttempt = at - 20
+  await open(page, state)
+  const card = page.getByRole('region', { name: 'Claude Code' })
+  const stamp = card.locator('.bar-note time')
+  await expect(stamp).toHaveText('19:54:55 조회 완료')
+  const update = (detail: Partial<Status>) =>
+    page.evaluate(value => {
+      window.dispatchEvent(new CustomEvent('test:claudeStatus', { detail: value }))
+    }, detail)
+  await update({ busy: true, lastAttempt: at - 5 })
+  await expect(stamp).toHaveText('19:54:55 조회 완료')
+  await update({ busy: false, sample: { ...sample, checkedAt: at - 2 } })
+  await expect(stamp).toHaveText('19:59:58 조회 완료')
+  await update({ error: '연결 오류', lastAttempt: at })
+  await expect(stamp).toHaveCount(0)
+  await expect(card.getByText(/첫 요청 대기/)).toHaveCount(0)
+  await update({ error: null, sample: { ...sample, checkedAt: at - 86400 } })
+  await expect(stamp).toHaveText('12월 28일 20:00 조회 완료')
+  await update({
+    sample: {
+      ...sample,
+      checkedAt: at,
+      windows: [{ period: 'fiveHour', used: 0, resetsAt: at + 3600 }, sample.windows[1]],
+    },
+  })
+  await expect(stamp).toHaveCount(0)
+  await expect(card.locator('.bar-note').first()).toContainText('1시간 남음')
+})
+
+test('a timer at zero still counts down and does not show the idle state', async ({ page }) => {
+  const state = fixture()
+  state.providers.claude.sample!.windows[0] = { period: 'fiveHour', used: 0, resetsAt: at + 3600 }
+  state.providers.codex.sample!.windows.unshift({ period: 'fiveHour', used: 0, resetsAt: null })
+  await open(page, state)
+  const claude = page.getByRole('region', { name: 'Claude Code' })
+  await expect(claude.locator('.bar-note').first()).toContainText('1시간 남음')
+  await expect(page.getByText(/첫 요청 대기/)).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Codex' }).locator('.bar-note').first()).toHaveText(
+    '초기화 시각 미정',
+  )
+})
+
+test('an idle timer with a pending send explains that verification is in progress', async ({ page }) => {
+  const state = fixture()
+  state.providers.claude.sample!.windows[0] = { period: 'fiveHour', used: 0, resetsAt: null }
+  state.providers.claude.pending = true
+  state.settings.services.claude.autoSend = true
+  await open(page, state)
+  const card = page.getByRole('region', { name: 'Claude Code' })
+  await expect(card.getByText(/첫 요청 대기/)).toHaveCount(0)
+  await expect(card.getByText(/초기화 감지/)).toBeVisible()
+  await expect(card.locator('.bar-note').first()).toHaveText('초기화 시각 미정')
 })
 test('both windows at minimum size and in dark mode', async ({ page }) => {
   const sample = fixture()
@@ -589,6 +691,7 @@ test('Mac wake requires a separate saved choice and session approval', async ({ 
   const ac = page.getByRole('switch', { name: '전원 어댑터 연결 시에만 깨우기' })
   await expect(wake).not.toBeChecked()
   await expect(ac).toHaveCount(0)
+  await expect(page.getByText(/복귀 후 첫 조회에서.*바로 한 번/)).toBeVisible()
   await wake.click()
   await expect(ac).toBeChecked()
   await expect(page.getByText(/잠든 뒤 전원을 분리/)).toBeVisible()
@@ -632,6 +735,7 @@ test('Windows power settings and recovery text do not offer a Mac helper', async
   await expect(page.getByRole('switch', { name: 'Wake only on external power' })).toBeChecked()
   await expect(page.getByText('Power source unknown')).toBeVisible()
   await expect(page.getByText(/Fast Startup/)).toBeVisible()
+  await expect(page.getByText(/first check after wake.*sends once/)).toBeVisible()
   await expect(page.getByText(/wake request failed/)).toBeVisible()
   await expect(page.getByText(/Closed-lid assist|Allow this session/)).toHaveCount(0)
   await expectEnglish(page)

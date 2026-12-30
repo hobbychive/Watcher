@@ -137,17 +137,28 @@ function Gauge({ quota, service, at }: { quota: DisplayQuota; service: Service; 
       <div className="countdown">
         <div className="limit-name">{t('limit', { period: t(quota.period) })}</div>
         <strong>{remaining(quota.resetsAt, at)}</strong>
-        <div className="reset-at">
-          <Clock3 size={13} />
-          {quota.resetsAt ? t('resets', { time: deadline(quota.resetsAt, at) }) : t('unknownReset')}
-        </div>
+        {quota.resetsAt != null && (
+          <div className="reset-at">
+            <Clock3 size={13} />
+            {t('resets', { time: deadline(quota.resetsAt, at) })}
+          </div>
+        )}
       </div>
     </div>
   )
 }
 
-function LimitBars({ quotas, at }: { quotas: DisplayQuota[]; at: number }) {
+function LimitBars({
+  quotas,
+  at,
+  idleCheckedAt,
+}: {
+  quotas: DisplayQuota[]
+  at: number
+  idleCheckedAt: number | null
+}) {
   const { t, remaining, deadline } = useLocale()
+  const checked = idleCheckedAt == null ? null : new Date(idleCheckedAt * 1000)
   return (
     <div className="flex flex-col dual-limits">
       {quotas.map(w => (
@@ -171,9 +182,25 @@ function LimitBars({ quotas, at }: { quotas: DisplayQuota[]; at: number }) {
           <div className="bar-note flex items-center justify-between">
             <span className="inline-flex items-center gap-1">
               <Clock3 size={12} aria-hidden />
-              {w.resetsAt ? t('resets', { time: deadline(w.resetsAt, at) }) : t('unknownReset')}
+              {w.resetsAt != null ? (
+                t('resets', { time: deadline(w.resetsAt, at) })
+              ) : checked && w.period === 'fiveHour' ? (
+                <span title={t('claudeIdleHint')}>{t('claudeIdle')}</span>
+              ) : (
+                t('unknownReset')
+              )}
             </span>
-            <span>{remaining(w.resetsAt, at)}</span>
+            {w.resetsAt != null && <span>{remaining(w.resetsAt, at)}</span>}
+            {checked && idleCheckedAt != null && w.period === 'fiveHour' && (
+              <time dateTime={checked.toISOString()} className="tabular-nums">
+                {t('quotaChecked', {
+                  time:
+                    checked.toDateString() === new Date(at * 1000).toDateString()
+                      ? timeOfDay(idleCheckedAt, true)
+                      : deadline(idleCheckedAt, at),
+                })}
+              </time>
+            )}
           </div>
         </div>
       ))}
@@ -211,6 +238,13 @@ function ServiceCard(props: HomeProps & { service: Service }) {
   const armed = rule.autoSend && rule.monitor && !paused && !data.cleanupWarning && !error
   const unavailable = sample?.available === false
   const unknown = sample?.available === null
+  const idleClaude =
+    service === 'claude' &&
+    sample?.available === true &&
+    !error &&
+    !status.pending &&
+    !status.timerObservation &&
+    windows.some(w => w.period === 'fiveHour' && w.used === 0 && w.resetsAt == null)
   const dormant = sample && !windows.some(w => rule[w.period])
   const sending = armed && !!sample && !dormant && !unknown && !status.connection
   const plan = sample ? formatPlan(sample.plan) : ''
@@ -349,7 +383,7 @@ function ServiceCard(props: HomeProps & { service: Service }) {
             </div>
           </div>
         ) : windows.length > 1 ? (
-          <LimitBars quotas={windows} at={at} />
+          <LimitBars quotas={windows} at={at} idleCheckedAt={idleClaude ? sample.checkedAt : null} />
         ) : windows.length === 1 ? (
           <Gauge quota={windows[0]} service={service} at={at} />
         ) : (

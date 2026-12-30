@@ -120,6 +120,40 @@ fn open_database(path: &Path) -> Result<Connection, String> {
     Ok(db)
 }
 
+fn restore_legacy_claude(db: &Connection, data: &mut Data) -> Result<(), String> {
+    let rule = &data.settings.services.claude;
+    let tracker = &mut data.trackers.claude;
+    let Some(account) = &tracker.account else {
+        return Ok(());
+    };
+    if data.settings.paused
+        || !rule.monitor
+        || !rule.auto_send
+        || !rule.five_hour
+        || rule.exhausted_only
+        || rule.forget_after_send
+        || tracker.status.pending
+    {
+        return Ok(());
+    }
+    // Never search past a later or ambiguous claim for a convenient success.
+    let sent: Option<i64> = storage(
+        db.query_row(
+            "SELECT CASE WHEN state='sent' AND period=? THEN created END
+           FROM deliveries WHERE service='claude' AND account=?
+           ORDER BY created DESC, deadline DESC LIMIT 1",
+            params![crate::model::Period::FiveHour.seconds(), account],
+            |row| row.get(0),
+        )
+        .optional(),
+    )?
+    .flatten();
+    if let Some(at) = sent {
+        tracker.restore_claude_timer(at);
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<(Self, Data), String> {
         let db = open_database(path)?;
@@ -139,15 +173,22 @@ impl Store {
           );
           PRAGMA user_version=1;
         "))?;
-        let raw: Option<String> = storage(
-            db.query_row("SELECT data FROM app_state WHERE id=1", [], |row| {
-                row.get(0)
-            })
+        let raw: Option<(String, bool)> = storage(
+            db.query_row(
+                "SELECT data, json_type(data,'$.trackers.claude.claude_use') IS NULL
+                 FROM app_state WHERE id=1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .optional(),
         )?;
-        let mut data: Data = if let Some(json) = raw {
-            serde_json::from_str(&json)
-                .map_err(|_| "저장된 설정을 읽을 수 없어 안전하게 중단했습니다.")?
+        let mut data: Data = if let Some((json, legacy)) = raw {
+            let mut data: Data = serde_json::from_str(&json)
+                .map_err(|_| "저장된 설정을 읽을 수 없어 안전하게 중단했습니다.")?;
+            if legacy {
+                restore_legacy_claude(&db, &mut data)?;
+            }
+            data
         } else {
             Data::default()
         };
@@ -261,12 +302,39 @@ impl Store {
         }
         Ok(())
     }
+
+    /// macOS may suspend the CLI before Watcher receives its reply. Bound
+    /// the next window by the actual claim, not by the time of that reply.
+    pub fn claude_dispatch_time(&self, job: &Delivery) -> Result<Option<i64>, String> {
+        let [reset] = job.resets.as_slice() else {
+            return Ok(None);
+        };
+        if job.service != Service::Claude || reset.period != crate::model::Period::FiveHour {
+            return Ok(None);
+        }
+        storage(
+            self.db
+                .query_row(
+                    "SELECT created FROM deliveries
+             WHERE service=? AND account=? AND period=? AND deadline=? AND state='started'",
+                    params![
+                        job.service.id(),
+                        job.account,
+                        reset.period.seconds(),
+                        reset.at
+                    ],
+                    |row| row.get(0),
+                )
+                .optional(),
+        )
+    }
+
     pub fn finish(
         &mut self,
         delivery: &Delivery,
         err: Option<&str>,
         record: bool,
-        clear: Option<&Data>,
+        updated: Option<&Data>,
     ) -> Result<(), String> {
         let tx = storage(self.db.transaction())?;
         for reset in &delivery.resets {
@@ -284,12 +352,12 @@ impl Store {
                 ],
             ))?;
         }
-        if let Some(data) = clear {
+        if let Some(data) = updated {
             let raw = serde_json::to_string(data).map_err(|_| STORAGE_ERROR)?;
             storage(tx.execute("UPDATE app_state SET data=? WHERE id=1", [raw]))?;
         }
         storage(tx.commit())?;
-        if clear.is_some() {
+        if updated.is_some() {
             self.truncate_journal();
         }
         Ok(())

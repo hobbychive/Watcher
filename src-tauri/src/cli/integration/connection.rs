@@ -421,7 +421,7 @@ async fn a_missing_plan_label_allows_reading_but_never_a_send() {
     let area = PrivateRun::create(f.dir.path()).unwrap();
     assert!(matches!(
         f.client
-            .send(&r.account, &[Period::FiveHour], "test", &area, || panic!(
+            .send(&r.account, &[Period::FiveHour], "test", &area, |_| panic!(
                 "no dispatch without a verified plan"
             ))
             .await,

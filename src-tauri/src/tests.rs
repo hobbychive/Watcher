@@ -844,6 +844,449 @@ fn idle_five() -> Window {
     }
 }
 
+fn claude_check(engine: &mut Engine, sample: Reading) -> Option<crate::store::Delivery> {
+    let svc = Service::Claude;
+    let check = engine
+        .begin(svc, true, false, sample.sample.checked_at)
+        .unwrap();
+    let result = engine.complete(&check, Ok(sample)).unwrap();
+    let claimed = result
+        .delivery
+        .filter(|job| engine.claim(&check, job).unwrap());
+    engine.release(svc, None);
+    claimed
+}
+
+fn claude_sample(at: i64, short: Window) -> Reading {
+    reading(at, vec![short, weekly(15, at + 200_000)])
+}
+
+fn claude_after_send(base: &TempDir, at: i64, success: bool) -> Engine {
+    let mut e = create_engine(base.path());
+    let mut cfg = e.data.settings.clone();
+    cfg.wake_for_send = true;
+    cfg.services.claude = Rule {
+        weekly: false,
+        ..rule()
+    };
+    e.save(cfg, e.revision).unwrap();
+    assert!(claude_check(&mut e, claude_sample(at - 8000, five(8, at - 7500))).is_none());
+    let c = e.begin(Service::Claude, true, false, at).unwrap();
+    let send = e
+        .complete(&c, Ok(claude_sample(at, idle_five())))
+        .unwrap()
+        .delivery
+        .unwrap();
+    assert!(e.claim(&c, &send).unwrap());
+    // Match the synthetic clock used by the readings. Only the temporary
+    // test database is touched. Finish may occur much later than the claim.
+    let db = rusqlite::Connection::open(base.path().join("app.sqlite3")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE deliveries SET created=? WHERE state='started'",
+            [at]
+        )
+        .unwrap(),
+        1
+    );
+    drop(db);
+    let receipt = if success {
+        Ok(crate::cli::SendReceipt::default())
+    } else {
+        Err(Failure::Unconfirmed)
+    };
+    let revision = e.revision;
+    e.finish(&c, &send, None, &receipt).unwrap();
+    assert_eq!(
+        e.revision, revision,
+        "usage state must not invalidate the settings editor"
+    );
+    e.release(c.service, None);
+    e
+}
+
+#[test]
+fn claude_zero_percent_timer_after_a_send_can_reset_once_after_sleep() {
+    let base = folder();
+    let at = now();
+    let reset = at + 17_700;
+    let mut e = claude_after_send(&base, at, true);
+    // The new window is real even though the CLI still displays 0%.
+    for t in [at + 20, at + 320, reset - 60] {
+        assert!(claude_check(&mut e, claude_sample(t, five(0, reset))).is_none());
+        assert_eq!(e.status(Service::Claude).sample.unwrap().windows[0].used, 0);
+    }
+    drop(e);
+    let mut e = create_engine(base.path());
+    #[cfg(feature = "desktop")]
+    assert_eq!(
+        e.data
+            .trackers
+            .claude
+            .wake_deadline(&e.data.settings.services.claude, reset - 10),
+        Some(reset)
+    );
+    assert!(claude_check(&mut e, claude_sample(reset + 5, five(0, reset))).is_none());
+    let delivery = claude_check(&mut e, claude_sample(reset + 360, idle_five()))
+        .expect("a fresh idle reading after the observed timer ends should qualify");
+    assert_eq!(delivery.resets.len(), 1);
+    assert_eq!(delivery.resets[0].at, reset);
+    drop(e);
+    let mut e = create_engine(base.path());
+    assert!(claude_check(&mut e, claude_sample(reset + 700, idle_five())).is_none());
+}
+
+#[test]
+fn claude_background_polls_catch_an_overnight_reset_once_before_lid_open() {
+    let svc = Service::Claude;
+    let base = folder();
+    let sent = now() - 17_800;
+    let reset = sent + 17_400;
+    let mut engine = claude_after_send(&base, sent, true);
+    let mut claimed = Vec::new();
+    // Use scheduled checks only. The first timer appears long after the
+    // short post-send observation, then disappears during a sleep gap.
+    for at in [
+        sent + 1_000,
+        reset - 600,
+        reset + 400,
+        reset + 1_400,
+        reset + 17_940,
+        reset + 20_320,
+        reset + 20_625,
+    ] {
+        let short = if at < reset {
+            five(0, reset)
+        } else {
+            idle_five()
+        };
+        let check = engine.begin(svc, false, false, at).unwrap();
+        let result = engine
+            .complete(&check, Ok(claude_sample(at, short)))
+            .unwrap();
+        if let Some(job) = result.delivery {
+            assert_eq!(job.resets.len(), 1);
+            assert_eq!(job.resets[0].at, reset);
+            assert!(engine.claim(&check, &job).unwrap());
+            claimed.push(at);
+            engine
+                .finish(&check, &job, None, &Ok(crate::cli::SendReceipt::default()))
+                .unwrap();
+        }
+        engine.release(svc, None);
+        if at >= reset + 20_320 {
+            assert_eq!(engine.status(svc).next_check, Some(at + 300));
+            assert!(!engine.status(svc).pending);
+        }
+    }
+    assert_eq!(claimed, vec![reset + 400]);
+}
+
+#[test]
+fn claude_zero_percent_timer_can_appear_after_sleep_and_an_incomplete_read() {
+    let base = folder();
+    let at = now();
+    let reset = at + 17_700;
+    let e = claude_after_send(&base, at, true);
+    drop(e);
+    let mut e = create_engine(base.path());
+    assert_eq!(e.status(Service::Claude).timer_observation, None);
+    assert!(e
+        .history()
+        .unwrap()
+        .iter()
+        .all(|entry| entry.kind != "sent"));
+    assert!(claude_check(&mut e, claude_sample(at + 10, idle_five())).is_none());
+    let mut partial = reading(at + 90, vec![five(0, reset)]);
+    partial.sample.available = None;
+    assert!(claude_check(&mut e, partial).is_none());
+    #[cfg(feature = "desktop")]
+    assert_eq!(
+        e.data
+            .trackers
+            .claude
+            .wake_deadline(&e.data.settings.services.claude, at + 100),
+        None
+    );
+    // The first complete sample can arrive several minutes later on a sleeping host.
+    assert!(claude_check(&mut e, claude_sample(at + 1200, five(0, reset))).is_none());
+    #[cfg(feature = "desktop")]
+    assert_eq!(
+        e.data
+            .trackers
+            .claude
+            .wake_deadline(&e.data.settings.services.claude, at + 1201),
+        Some(reset)
+    );
+    assert!(claude_check(
+        &mut e,
+        reading(reset + 5, vec![idle_five(), weekly(100, reset + 60)])
+    )
+    .is_none());
+    assert!(e.status(Service::Claude).pending);
+    assert!(claude_check(&mut e, claude_sample(reset + 70, idle_five())).is_some());
+    assert!(!e.status(Service::Claude).pending);
+}
+
+#[test]
+fn claude_zero_percent_timer_uses_dispatch_time_when_a_reply_spans_sleep() {
+    let sent = now() - 1050;
+    for (until, eligible) in [(sent + 17_700, true), (sent + 18_600, false)] {
+        let base = folder();
+        let mut e = claude_after_send(&base, sent, true);
+        assert!(claude_check(&mut e, claude_sample(sent + 1200, five(0, until))).is_none());
+        assert_eq!(
+            claude_check(&mut e, claude_sample(until + 60, idle_five())).is_some(),
+            eligible
+        );
+    }
+}
+
+#[test]
+fn claude_zero_percent_timer_only_uses_the_successful_same_account_window() {
+    let at = now();
+    let reset = at + 17_700;
+    for case in [
+        "new",
+        "unknown",
+        "disabled",
+        "only full",
+        "account",
+        "never timed",
+        "advanced",
+        "early",
+        "unrelated",
+    ] {
+        let base = folder();
+        let mut e = if case == "new" {
+            let mut e = create_engine(base.path());
+            let mut cfg = e.data.settings.clone();
+            cfg.services.claude = Rule {
+                weekly: false,
+                ..rule()
+            };
+            e.save(cfg, e.revision).unwrap();
+            e
+        } else {
+            claude_after_send(&base, at, case != "unknown")
+        };
+        let deadline = if case == "unrelated" {
+            at + 19_800
+        } else {
+            reset
+        };
+        if case != "never timed" {
+            assert!(claude_check(&mut e, claude_sample(at + 30, five(0, deadline))).is_none());
+        }
+        match case {
+            "disabled" => {
+                e.toggle_pause().unwrap();
+                e.toggle_pause().unwrap();
+            }
+            "only full" => {
+                let mut cfg = e.data.settings.clone();
+                cfg.services.claude.exhausted_only = true;
+                e.save(cfg, e.revision).unwrap();
+            }
+            "advanced" => {
+                assert!(
+                    claude_check(&mut e, claude_sample(reset + 5, five(0, reset + 18_000)))
+                        .is_none()
+                );
+            }
+            "early" => {
+                assert!(claude_check(&mut e, claude_sample(reset - 30, idle_five())).is_none());
+            }
+            "account" => {
+                let mut r = claude_sample(reset - 30, five(0, reset));
+                r.account = "different".into();
+                assert!(claude_check(&mut e, r).is_none());
+                assert!(!e.data.settings.services.claude.auto_send);
+            }
+            _ => {}
+        }
+        #[cfg(feature = "desktop")]
+        assert_eq!(
+            e.data
+                .trackers
+                .claude
+                .wake_deadline(&e.data.settings.services.claude, reset - 10),
+            None,
+            "{case}"
+        );
+        let end = if case == "advanced" {
+            reset + 18_000
+        } else {
+            deadline
+        };
+        let mut idle = claude_sample(end + 50, idle_five());
+        if case == "account" {
+            idle.account = "different".into();
+        }
+        assert!(claude_check(&mut e, idle).is_none(), "{case}");
+        assert!(!e.status(Service::Claude).pending, "{case}");
+    }
+}
+
+#[test]
+fn claude_first_idle_read_after_a_long_sleep_claims_immediately_and_only_once() {
+    let at = now();
+    let reset = at + 17_700;
+    for delay in [17_999, 18_000, 20_321, 86_400] {
+        let base = folder();
+        let mut e = claude_after_send(&base, at, true);
+        assert!(claude_check(&mut e, claude_sample(at + 1000, five(0, reset))).is_none());
+        let resumed = reset + delay;
+        let c = e.begin(Service::Claude, false, false, resumed).unwrap();
+        let job = e
+            .complete(&c, Ok(claude_sample(resumed, idle_five())))
+            .unwrap()
+            .delivery
+            .expect("the first fresh read is sufficient");
+        assert_eq!(job.resets.len(), 1);
+        assert_eq!(job.resets[0].at, reset);
+        assert!(job.resets[0].requires_idle);
+        assert!(e.claim(&c, &job).unwrap());
+        assert!(!e.status(Service::Claude).pending);
+        drop(e); // Simulate a crash with no delivery result.
+        let mut e = create_engine(base.path());
+        assert!(claude_check(&mut e, claude_sample(resumed + 305, idle_five())).is_none());
+        assert!(!e
+            .history()
+            .unwrap()
+            .iter()
+            .any(|a| a.detail.contains("건너뛰었습니다")));
+    }
+}
+
+#[test]
+fn resume_checks_overdue_usage_before_the_next_poll_even_without_scheduled_wakes() {
+    let svc = Service::Claude;
+    let at = now();
+    for wake in [false, true] {
+        let base = folder();
+        let mut e = create_engine(base.path());
+        let mut cfg = e.data.settings.clone();
+        cfg.wake_for_send = wake;
+        cfg.services.claude = Rule {
+            weekly: false,
+            ..rule()
+        };
+        e.save(cfg, e.revision).unwrap();
+        let old = at - 20_321;
+        let check = e.begin(svc, false, false, old - 1000).unwrap();
+        e.complete(&check, Ok(claude_sample(old - 1000, five(36, old))))
+            .unwrap();
+        e.release(svc, None);
+        let tracker = &mut e.data.trackers.claude;
+        tracker.failure(at - 70, "offline".into(), 300);
+        assert_eq!(tracker.status.next_check, Some(at + 230));
+        assert!(e.begin(svc, false, false, at - 65).is_none());
+        let resumed = e
+            .begin(svc, false, false, at)
+            .expect("skip old network backoff");
+        e.complete(&resumed, Err(Failure::Unavailable)).unwrap();
+        e.release(svc, None);
+        let retry = e.status(svc).next_check.unwrap();
+        assert!(retry > at && retry <= at + 22);
+        let check = e.begin(svc, false, false, retry).unwrap();
+        let job = e
+            .complete(&check, Ok(claude_sample(retry, idle_five())))
+            .unwrap()
+            .delivery
+            .unwrap();
+        assert_eq!(job.resets[0].at, old);
+        assert!(e.claim(&check, &job).unwrap());
+    }
+}
+
+#[test]
+fn resumed_read_retries_are_bounded_and_never_override_login_or_trust() {
+    let mut tracker = Tracker::default();
+    observe(&mut tracker, reading(900, vec![five(52, 1000)]));
+    let resumed = 22_000;
+    for seconds in (0..=180).step_by(4) {
+        let at = resumed + seconds;
+        tracker.poll_after_gap(&rule(), at);
+        if seconds % 20 == 0 {
+            tracker.failure(at, "offline".into(), 300);
+            if seconds < 180 {
+                assert_eq!(tracker.status.next_check, Some(at + 20));
+            } else {
+                assert!(tracker.status.next_check.unwrap() > at + 20);
+            }
+        }
+    }
+    for trust in [false, true] {
+        tracker.status.connection = Some(if trust {
+            ConnectionIssue::Trust
+        } else {
+            ConnectionIssue::Login
+        });
+        tracker.status.needs_trust = trust;
+        let due = tracker.status.next_check;
+        tracker.poll_after_gap(&rule(), resumed + 400);
+        assert_eq!(tracker.status.next_check, due);
+    }
+}
+
+#[test]
+fn upgrade_recovers_a_v112_zero_timer_only_from_the_latest_matching_success() {
+    for case in [
+        "valid",
+        "unknown",
+        "newer",
+        "different",
+        "moved",
+        "explicitly cleared",
+        "new user",
+        "already running",
+    ] {
+        let base = folder();
+        let sent = now();
+        let end = sent + 17_700;
+        let resumed = end + 20_321;
+        let mut e = claude_after_send(&base, sent, true);
+        assert!(claude_check(&mut e, claude_sample(sent + 900, five(0, end))).is_none());
+        drop(e);
+        // v1.1.2 retained the timer in anchors and replaced only the latest
+        // sample as each subsequent read returned an idle 0%.
+        let db = rusqlite::Connection::open(base.path().join("app.sqlite3")).unwrap();
+        db.execute(
+            "UPDATE app_state SET data=json_set(json_remove(data,'$.trackers.claude.claude_use'),
+                '$.trackers.claude.status.sample.checkedAt',?,
+                '$.trackers.claude.status.sample.windows[0].resetsAt',NULL)",
+            [resumed - 300],
+        )
+        .unwrap();
+        match case {
+            "unknown" => db.execute("UPDATE deliveries SET state='unknown'", []),
+            "newer" => db.execute("INSERT INTO deliveries SELECT service, account, period, ?, 'started', ? FROM deliveries", [end, end+1]),
+            "different" => db.execute("UPDATE deliveries SET account='other'", []),
+            "moved" => db.execute("UPDATE deliveries SET created=?", [end-18_001]),
+            "explicitly cleared" => db.execute("UPDATE app_state SET data=json_set(data,'$.trackers.claude.claude_use',NULL)", []),
+            "new user" => db.execute("DELETE FROM deliveries", []),
+            _ => Ok(1),
+        }.unwrap();
+        drop(db);
+        let mut e = create_engine(base.path());
+        assert!(!e.status(Service::Claude).pending, "{case}");
+        let w = if case == "already running" {
+            five(0, resumed + 16_000)
+        } else {
+            idle_five()
+        };
+        let job = claude_check(&mut e, claude_sample(resumed, w));
+        assert_eq!(job.is_some(), case == "valid", "{case}");
+        if let Some(job) = job {
+            assert_eq!(job.resets[0].at, end);
+            drop(e);
+            let mut e = create_engine(base.path());
+            assert!(claude_check(&mut e, claude_sample(resumed + 300, idle_five())).is_none());
+        }
+    }
+}
+
 #[test]
 fn a_confirmed_send_and_a_new_timer_are_distinct_transient_signals() {
     let at = now();
@@ -941,17 +1384,17 @@ fn a_confirmed_send_and_a_new_timer_are_distinct_transient_signals() {
 }
 
 #[test]
-fn pending_resets_expire_individually_and_do_not_cross_clock_rollbacks() {
+fn pending_active_resets_expire_individually_and_do_not_cross_clock_rollbacks() {
     for at in [999, 19000, 604900] {
         let mut tracker = Tracker::default();
         observe(
             &mut tracker,
             reading(900, vec![five(90, 1000), weekly(100, 450000)]),
         );
-        let r = reading(1005, vec![idle_five(), weekly(100, 450000)]);
+        let r = reading(1005, vec![five(1, 19000), weekly(100, 450000)]);
         assert!(observe(&mut tracker, r).ready.is_empty());
         assert!(tracker.status.pending);
-        let mut r = reading(at, vec![idle_five(), weekly(0, 700000)]);
+        let mut r = reading(at, vec![five(1, at + 12_000), weekly(0, 700000)]);
         r.sample.available = Some(true);
         let changes = observe(&mut tracker, r);
         assert!(changes.expired);
@@ -959,6 +1402,70 @@ fn pending_resets_expire_individually_and_do_not_cross_clock_rollbacks() {
             .ready
             .iter()
             .any(|reset| reset.period == Period::FiveHour));
+    }
+}
+
+#[test]
+fn a_verified_idle_reset_survives_a_blocker_only_while_the_window_is_unused() {
+    for service in Service::ALL {
+        for mode in [
+            "idle", "started", "usage", "rollback", "disarmed", "switched",
+        ] {
+            let mut t = Tracker::default();
+            let cfg = Rule {
+                weekly: false,
+                ..rule()
+            };
+            let poll = |t: &mut Tracker, r| t.observe(service, r, &cfg, 300);
+            poll(
+                &mut t,
+                reading(900, vec![five(90, 1000), weekly(100, 25_000)]),
+            );
+            assert!(poll(
+                &mut t,
+                reading(1005, vec![idle_five(), weekly(100, 25_000)])
+            )
+            .ready
+            .is_empty());
+            assert!(t.status.pending);
+            // A missing limit and an unknown availability flag are not permission.
+            let mut partial = reading(21_000, vec![weekly(100, 25_000)]);
+            partial.sample.available = None;
+            assert!(poll(&mut t, partial).ready.is_empty());
+            let mut missing = reading(22_000, vec![idle_five(), weekly(42, 25_000)]);
+            missing.sample.available = None;
+            assert!(poll(&mut t, missing).ready.is_empty());
+            assert!(t.status.pending);
+            match mode {
+                "started" => {
+                    poll(&mut t, claude_sample(24_000, five(0, 35_000)));
+                }
+                "usage" => {
+                    poll(&mut t, claude_sample(24_000, five(1, 35_000)));
+                }
+                "rollback" => {
+                    poll(&mut t, claude_sample(999, idle_five()));
+                }
+                "disarmed" => t.disarm(),
+                _ => {}
+            }
+            let mut latest = claude_sample(25_010, idle_five());
+            if mode == "switched" {
+                latest.account = "other".into();
+            }
+            let changes = poll(&mut t, latest);
+            assert_eq!(
+                changes.ready.len(),
+                usize::from(mode == "idle"),
+                "{service:?} {mode}"
+            );
+            assert!(!t.status.pending);
+            if mode == "idle" {
+                assert_eq!(changes.ready[0].at, 1000);
+                assert!(changes.ready[0].requires_idle);
+                assert!(!changes.expired);
+            }
+        }
     }
 }
 

@@ -60,13 +60,19 @@ cargo run --locked --manifest-path src-tauri/Cargo.toml --example check_limits -
 
 ## Reset logic
 
-The first successful sample establishes a baseline. Each service has independent in-flight state. A reset requires a previously used window, a passed deadline and lower utilization with either an advanced deadline or zero usage and no new timer. A selected reset can wait for a second limit to recover. A later reset of the same window supersedes its pending event. Pending triggers expire one corresponding period after the original deadline, five hours or seven days. Backward wall-clock jumps invalidate pending events that would now lie in the future.
+The first successful sample establishes a baseline. Each service has independent in-flight state. A reset normally requires a previously used window, a passed deadline and lower utilization with either an advanced deadline or zero usage and no new timer. A selected reset can wait for a second limit to recover. A later reset of the same window supersedes its pending event. Weekly resets and resets into a running window expire one corresponding period after the original deadline, seven days or five hours. Backward wall-clock jumps invalidate pending events that would now lie in the future.
+
+Claude can report a running five-hour timer at 0% after a short turn. For recurring sends from idle, a successful receipt and the same rule and account allow the tracker to associate one observed deadline with that turn. The dispatch timestamp comes from the SQLite claim, even when sleep delays the reply. The deadline must be in the future, no more than five hours after dispatch, and present in a complete reading. A subsequent fresh 0% reading with no timer after that deadline confirms the reset. A moving deadline, an unconfirmed send or a first idle reading cannot qualify by itself. The marker survives a restart and is cleared on disarm or a change of account. Scheduling still requires an observed deadline and the normal power checks.
+
+A confirmed reset into an idle five-hour window keeps the original deadline for deduplication. The first fresh, complete reading that shows 0% with no timer and available capacity can trigger a send, including more than five hours after the deadline. A missing row cannot authorize it. Any observed use or new timer cancels this pending start, including a timer seen in the final Codex check. An expired weekly event does not gain this exception. The send gate applies the same rule immediately before the atomic claim.
+
+For v1.1.2 state without the Claude timer marker, Watcher can restore a retained zero-percent deadline only when the same account’s latest claim succeeded, the deadline falls within the following five hours, the enabled rule permits recurring sends and the last sample is consistent. No new deadline is inferred from the receipt. Explicitly cleared state is never imported again.
 
 A delivery requires all known windows and positive availability evidence. The Codex adapter identifies periods by `windowDurationMins` and requires `ordinaryUsageAllowed`. The Claude adapter parses the built-in English usage screen and requires the five-hour and overall weekly rows. It types `/usage` only at a recognized safe-mode prompt and checks the command menu before pressing Enter. Missing or unrecognized data stops dispatch.
 
 The first transaction persists the reset as pending, with no permission to dispatch. Final read-only preflight can fail or be interrupted without spending a one-shot permission. The single-use callback before dispatch checks ownership, freshness and rule generation, then transfers the matching pending set to unique SQLite claims and disables a one-shot rule in a single transaction. The key combines service, account fingerprint, duration and previous deadline. Simultaneous resets share one send. Unfinished claims become unknown on startup. Successful one-shot text is cleared only if the original rule is unchanged.
 
-A successful turn and a new deadline are separate signals. A previously idle five-hour limit gets a follow-up after 15 seconds, then roughly every 30 seconds until a timer appears or about 90 seconds pass. Long gaps and account changes cannot prove a new timer. This observation is transient, survives no restart and never triggers an additional message.
+A successful turn and a new deadline are separate signals. A previously idle five-hour limit gets a follow-up after 15 seconds, then roughly every 30 seconds until a timer appears or about 90 seconds pass. Long gaps and account changes cannot prove a new timer. This dashboard notice is transient. It disappears on restart and cannot trigger a message.
 
 Each service’s `usageView` setting is separate from its delivery rule. All thresholds use the original used percentage. Only the presentation layer converts this to the amount left. A displayed weekly limit for Claude Code can delay a pending five-hour delivery but does not independently arm one.
 
@@ -80,7 +86,7 @@ The desktop loop reconciles the earliest eligible selected reset plus five secon
 - Windows reads [`GetSystemPowerStatus`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getsystempowerstatus). Only an online [`ACLineStatus`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-system_power_status) confirms external power, including on a desktop without a battery. An offline value, failed call or unknown value blocks AC-only scheduling. The [absolute one-shot timer](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-setwaitabletimer) belongs to this process.
 - On battery, UPS or an unknown supply, the default policy withdraws the current alarm. Reconnecting recomputes the next qualifying time. Switching off the external-power option bypasses that condition. Pause, disabled rules, lost authentication, changes of account, cleanup problems and exit still take precedence. While suspended the process may miss an unplug until resume.
 
-There is no sleep assertion, forced sleep, display wake request or simulated system input. A wake only gives normal monitoring a chance to run. The app discards readings older than a minute or spanning a backward clock change. While awake it can retry reads near a reset at roughly 20-second intervals for up to three minutes and briefly check for a new timer after a successful delivery. Resuming always requires fresh quota and authentication checks. Only an unclaimed, unexpired reset can result in delivery.
+There is no sleep assertion, forced sleep, display wake request or simulated system input. A wake only gives normal monitoring a chance to run. The app discards readings older than a minute or spanning a backward clock change. A scheduler gap of 30 seconds or more can advance a delayed quota check for a tracked overdue five-hour timer. It grants no permission to send. While awake, Watcher may retry reads roughly every 20 seconds for up to three minutes near a reset or after such a gap, independently of the power source. It may also briefly check for a new timer after a successful delivery. Sending always requires fresh quota and authentication checks and an unclaimed reset.
 
 ### Verification without changing power settings
 
@@ -146,16 +152,16 @@ Build one target at a time in a checkout because each build regenerates the shar
 
 The macOS CLI can also cross-build the Windows package with `npm run release -- x86_64-pc-windows-gnullvm nsis`. This requires the Rust target, LLVM-MinGW for the host architecture and NSIS. Point `LLVM_MINGW_HOME` and `NSIS_HOME` at their installation roots. The helper stages the matching x64 WebView2 loader, LLVM unwind runtime and license. Check the installer on Windows before relying on a cross-build.
 
-Stage the universal DMG, `Watcher.app.tar.gz`, its `.sig`, `Watcher_<version>_x64-setup.exe` and its `.sig` under `artifacts/`. Use `Watcher_<version>_universal.dmg` for the DMG filename. Run `npm run manifest`. It checks the signed bytes, filenames and version before creating `latest.json` and `SHA256SUMS`. For another project, use `npm run manifest -- artifacts https://your-host.example/releases/v1.1.2/` and set `WATCHER_PUBLIC_KEY_PATH` to your public key path.
+Stage the universal DMG, `Watcher.app.tar.gz`, its `.sig`, `Watcher_<version>_x64-setup.exe` and its `.sig` under `artifacts/`. Use `Watcher_<version>_universal.dmg` for the DMG filename. Run `npm run manifest`. It checks the signed bytes, filenames and version before creating `latest.json` and `SHA256SUMS`. For another project, use `npm run manifest -- artifacts https://your-host.example/releases/v1.1.3/` and set `WATCHER_PUBLIC_KEY_PATH` to your public key path.
 
 ```sh
 cd artifacts
 shasum -a 256 -c SHA256SUMS
 cd ..
-cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_release -- release/watcher.pub artifacts/Watcher.app.tar.gz artifacts/Watcher_1.1.2_x64-setup.exe
+cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_release -- release/watcher.pub artifacts/Watcher.app.tar.gz artifacts/Watcher_1.1.3_x64-setup.exe
 ```
 
-The [Tauri updater](https://v2.tauri.app/plugin/updater/) checks the signature and signed version before installation. Apple distribution signing, notarization and Windows Authenticode require separate platform credentials. Watcher 1.1.2 uses an ad hoc macOS signature and has no Authenticode certificate.
+The [Tauri updater](https://v2.tauri.app/plugin/updater/) checks the signature and signed version before installation. Apple distribution signing, notarization and Windows Authenticode require separate platform credentials. Watcher 1.1.3 uses an ad hoc macOS signature and has no Authenticode certificate.
 
 ### Check the update path
 

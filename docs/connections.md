@@ -2,7 +2,7 @@
 
 [Watcher](../README.md) · [한국어](connections.ko.md) · [Data and cleanup](privacy.md)
 
-**Watcher 1.1.2 · reviewed 29 December 2026.** Guided setup is experimental and uses the official local client. Watcher has no web automation, password field or cookie import.
+**Watcher 1.1.3 · 30 December 2026.** Guided setup is experimental and uses the official local client. Watcher has no web automation, password field or cookie import.
 
 ![Dashboard showing both connection options with auto-send off, using simulated data](images/connect.png)
 
@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | Sign in | Codex App Server starts its own ChatGPT flow. Watcher opens the validated provider URL in the default browser and waits for a matching completion. | The unmodified Claude Code program opens its own subscription login. Any first-run or trust step is separate. |
 | Read usage | Read the active ChatGPT identity and the Codex usage bucket. Recognize windows of 300 or 10,080 minutes, in either order. | Confirm a Claude subscription, then read the built-in English `/usage` screen in safe mode. Look for the current session and overall weekly allowance. |
-| Confirm a reset | Require a previously used window, its previous deadline to pass, lower usage, and either a future deadline or zero usage with no deadline. | Apply the same checks to the five-hour window. Weekly capacity can block delivery but cannot start it. |
+| Confirm a reset | Require a previously used window, its previous deadline to pass, lower usage, and either a future deadline or zero usage with no deadline. | Apply the same checks to the five-hour window. Watcher also recognizes [a verified 0% window](../README.md#what-watcher-measures) after a successful send. Weekly capacity can block delivery but cannot start it. |
 | Allow a send | Require affirmative `ordinaryUsageAllowed`, all known windows, no active blocker and a second account and allowance check. | Require both supported limits below 100%, a fresh screen, and the same subscription identity immediately before dispatch. |
 | Confirm a reply | Require a successful non-interactive process and a completed turn with no reported failure. | Require a successful non-interactive process and a non-error success result. |
 | Check the next timer | When a five-hour window was idle, check for a future reset time after delivery. Weekly-only accounts have no five-hour check. | Check for a new session deadline if the session was idle. A deadline already present before sending is reported separately. |
@@ -45,7 +45,7 @@ On **v1.1.0**, you can open the same interactive Claude Code client once, finish
 | `CC-USAGE_MENU`, `CC-USAGE_FORMAT`, `CC-CACHED` | Check the client version and the built-in usage screen. A changed menu or stale reading can prevent verification. |
 | `CC-START`, `CC-READ`, `CC-TIMEOUT` | Check the selected executable and network, then refresh. |
 
-To report a problem, click the code to copy a line such as `Watcher 1.1.2 · macOS · Claude Code · CC-SETUP`. Share only that line. Keep account details, terminal output, logs and login URLs private.
+To report a problem, click the code to copy a line such as `Watcher 1.1.3 · macOS · Claude Code · CC-SETUP`. Share only that line. Keep account details, terminal output, logs and login URLs private.
 
 ## Why the official tools are needed
 
@@ -84,6 +84,6 @@ The user signs in to [Claude Code itself](https://code.claude.com/docs/en/authen
 4. **Only if you accept actual subscription usage**, enable a single send with success recording, a short plain-text message and a known used window before its next reset. Avoid other requests from this account. Compare the pre-send timer, the single success event and subsequent timer independently. Look for the first follow-up after about 15 seconds and additional checks roughly every 30 seconds for about 90 seconds. A new timer only establishes sequence. Keep any account identifiers, OAuth URLs and messages out of test reports.
 5. Check the [power conditions](../README.md#sleep-closed-lids-and-shutdown) first. With external power required, confirm that unplugging while awake withdraws only Watcher’s wake. Reconnecting should recalculate the next eligible time. A manual resume on battery should still check usage. Disconnecting during sleep can leave an existing alarm in place.
 6. With permission to interrupt a test device, distinguish screen lock, Mac sleep, a closed MacBook with and without a powered display, and supported Windows standby or hibernation states. Record the requested time, actual resume time, network availability and first fresh reading. Sleep can interrupt a read or send. A powered-off Windows session is out of scope. If the laptop cannot run, use [one always-on sender](runner.md).
-7. For a delayed network, keep the network disconnected through the deadline and restore it within the period. For expired authentication, reconnect explicitly. The same account can recover an unexpired event. Another account must turn the rule off. Restart after any ambiguous delivery and verify that it never repeats. If a timer or authorization is missing, inspect the reported reason and avoid sending extra probes.
+7. Simulate delayed networking across a reset, including an outage longer than five hours. A first fresh check on the same account should allow a single send for a verified reset into an unused five-hour window. Repeat with a new timer already running and check that the late send is skipped. Reconnect explicitly if authentication expired. Another account must turn the rule off. Restart after any ambiguous delivery and verify that it never repeats. If a timer or authorization is missing, inspect the reported reason and avoid sending extra probes.
 
 For reproducible commands and package fixtures, see [Development](development.md).

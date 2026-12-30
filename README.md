@@ -39,9 +39,11 @@ Watcher runs in the macOS menu bar or Windows system tray. It uses the official 
 
 ## Downloads
 
-### [Watcher v1.1.2](https://github.com/hobbychive/Watcher/releases/tag/v1.1.2)
+### [Watcher v1.1.3](https://github.com/hobbychive/Watcher/releases/tag/v1.1.3)
 
-Watcher now schedules [optional wakes](#sleep-closed-lids-and-shutdown) on external power by default, including after an upgrade. It lets the computer sleep at any time. If the computer is already awake on battery, eligible messages can still go out. Your existing wake and auto-send choices are preserved.
+Watcher can now send on the first eligible check after [waking up](#sleep-closed-lids-and-shutdown), even if the previous reset was more than five hours ago. It also tracks Claude timers that still show 0% after a successful automatic message.
+
+**Upgrading with auto-send on?** If Watcher can verify a missed reset and the five-hour window is still unused, your saved rule can send one message immediately after the update. This uses subscription capacity. Disable auto-send before updating if you want to skip it.
 
 Wake scheduling and auto-send start off on new installations. Guided setup is experimental. See the [Claude first-run guide](docs/connections.md#claude-first-run) if you need help connecting.
 
@@ -49,14 +51,14 @@ Already using Watcher? Choose **Settings → Updates → Check for updates**. Th
 
 | Platform | Package | Verification |
 | --- | --- | --- |
-| macOS 12+ · Apple Silicon and Intel | [Universal DMG](https://github.com/hobbychive/Watcher/releases/download/v1.1.2/Watcher_1.1.2_universal.dmg) | Universal package and local signature verified. |
-| Windows 10/11 · x64 | [Windows installer](https://github.com/hobbychive/Watcher/releases/download/v1.1.2/Watcher_1.1.2_x64-setup.exe) | Cross-built on macOS. Package and imports checked. Awaiting a Windows runtime test. |
+| macOS 12+ · Apple Silicon and Intel | [Universal DMG](https://github.com/hobbychive/Watcher/releases/download/v1.1.3/Watcher_1.1.3_universal.dmg) | Universal package and local signature verified. |
+| Windows 10/11 · x64 | [Windows installer](https://github.com/hobbychive/Watcher/releases/download/v1.1.3/Watcher_1.1.3_x64-setup.exe) | Cross-built on macOS. Package and imports checked. Awaiting a Windows runtime test. |
 
 ### Installing the Mac app for the first time
 
 Watcher has a local ad hoc signature. It has no Apple Developer ID signature or Apple notarization. Gatekeeper may block the first launch.
 
-1. Download the DMG and `SHA256SUMS` from the **same version** of [hobbychive/Watcher on GitHub Releases](https://github.com/hobbychive/Watcher/releases). Find the line for your DMG in the [v1.1.2 checksum file](https://github.com/hobbychive/Watcher/releases/download/v1.1.2/SHA256SUMS) or the equivalent file for your version.
+1. Download the DMG and `SHA256SUMS` from the **same version** of [hobbychive/Watcher on GitHub Releases](https://github.com/hobbychive/Watcher/releases). Find the line for your DMG in the [v1.1.3 checksum file](https://github.com/hobbychive/Watcher/releases/download/v1.1.3/SHA256SUMS) or the equivalent file for your version.
 2. Compare all 64 hexadecimal characters with the SHA-256 of your download. In the Mac **Shortcuts** app, create a shortcut with **Select File → Generate Hash** (choose **SHA256**) **→ Show Result**, run it and select the DMG. If you prefer Terminal, type `shasum -a 256` followed by a space, drag the DMG into the window and press Return. Stop if the source or checksum does not match.
 3. Open the verified DMG, drag **Watcher.app** into **Applications**, then eject the disk image. Open Watcher from **Applications** once before enabling **Start at login**.
 4. If macOS says it cannot verify the developer or check for malware, dismiss the warning. Only if you trust this copy, go to **System Settings → Privacy & Security → Security** and click **Open Anyway** beside Watcher. Authenticate if requested, check the app name again and confirm **Open**. The button appears after a blocked launch. A managed Mac may prohibit exceptions.
@@ -102,7 +104,11 @@ The dashboard, menu and tooltip show the five-hour window first and the weekly w
 
 Choose **Used** or **Left** on each connected service’s card. Claude Code can show 62% used for five hours and 33% used for the week while Codex shows 14% and 63% left. Watcher saves each choice immediately and applies it to both windows across the dashboard and tray. The default is **Used**. This changes the display only. **Only after reaching 100%** always means 100% consumed, or 0% left.
 
-The countdown is local time until the reported reset. A timer alone cannot trigger a message. Watcher needs a previous nonzero reading, the old deadline to pass and a fresh decrease with a new deadline or an idle zero. It checks that the service is available. An account change turns off auto-send for that service.
+The countdown is local time until the reported reset. A timer alone cannot trigger a message. Normally Watcher needs a previous nonzero reading, the old deadline to pass and a fresh decrease with a new deadline or an idle zero. It checks that the service is available. An account change turns off auto-send for that service.
+
+**Claude showing 0%** · A future reset time means a timer is running even when the percentage is zero. With no timer and no pending send, the next request can start a window. A first reading of 0% never starts an automatic message.
+
+The idle row shows the time of the last successful Claude check. Checking usage alone does not start a five-hour window. Watcher can also recognize a 0% window after its own successful send. It must see a new five-hour timer on the same account, then see that timer end and the limit return to idle. The weekly check and **Only after reaching 100%** still apply.
 
 An offline or sleeping computer can miss a reset. Watcher checks again after it wakes or reconnects. It does not send a backlog. Missing windows, an unrecognized screen, stale readings or unclear availability prevent delivery.
 
@@ -156,9 +162,13 @@ Turn off **Wake only on external power** to allow requests on battery or when po
 
 **Watcher never blocks or forces sleep.** It does not request display activation, unlock the session, simulate user input or change system power settings. The OS may light the screen when waking. Watcher finishes each check or send and leaves sleep timing to the OS. The computer can sleep again during a check or stay awake because of user activity or other apps.
 
-On resume, Watcher checks the account, actual drop in usage and available capacity. After a network delay it can retry **reads** about every 20 seconds for up to three minutes after a reset. It can also check for a new five-hour timer after a successful send. Both run only while awake. Watcher never schedules another wake just to retry the same event, check an unselected limit or observe a timer.
+**When the computer wakes up** · With five-hour auto-send enabled, Watcher sends once on the first successful check that confirms a missed reset and an unused window. This also works after more than five hours asleep. If the last timer ended at 3 AM and you wake the computer at 9 AM, Watcher can send at 9 AM without waiting another polling interval. The first request starts the new window at that point. The missed time cannot be recovered.
 
-An expired sign-in requires a successful recheck. Watcher never opens a login page on wake. An account or executable change disables that rule. Pending events expire after their own period, five hours or one week. Watcher never replays a backlog or repeats a send with an uncertain result. A first request at 11 AM cannot start the clock retroactively at 9 AM.
+Watcher must have tracked the previous window. It checks the same account, 0% used with no new timer, available capacity and your rule. Another request starting the window cancels this catch-up. The first reading on a new account never triggers a message. On upgrade from v1.1.2, Watcher can recover a saved 0% timer if it matches the latest successful Claude delivery on that account. It always checks the current state before sending.
+
+If networking is slow, Watcher can retry **reads only** about every 20 seconds for up to three minutes after a reset or after resuming with an overdue window. It can also check for a new five-hour timer after a successful send. Both run only while awake. Watcher never schedules another wake just to retry the same event, check an unselected limit or observe a timer.
+
+An expired sign-in requires a successful recheck. Watcher never opens a login page on wake. An account or executable change disables that rule. Other pending sends expire after their own period, five hours or one week. Watcher never sends a backlog or repeats a send with an uncertain result.
 
 For a laptop that stays asleep, use [one always-on sender](docs/runner.md) and disable auto-send on the laptop. Each device keeps its own delivery history. [Verification and limits](docs/development.md#power-management) distinguish simulated transitions from hardware checks.
 
