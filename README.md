@@ -7,6 +7,7 @@
 <p align="center"><strong>Start your next Claude Code or Codex usage window while you’re away.</strong></p>
 
 <p align="center">
+  <a href="https://hobbychive.github.io/Watcher/">Watcher website</a> ·
   <a href="https://github.com/hobbychive/Watcher/releases/latest">Download</a> ·
   <a href="#optional-auto-send">Set up auto-send</a> ·
   <a href="#sleep-closed-lids-and-shutdown">Sleep and shutdown</a> ·
@@ -17,7 +18,7 @@
 
 Your limit resets at **9 AM**, but you get back to your desk at **11 AM**. If the next five hours start with your first request, the clock sits idle for two hours.
 
-Watcher can send a message you choose through Claude Code or Codex CLI once it confirms the reset and checks that you have usage available.
+With auto-send enabled, Watcher sends your first prompt through Claude Code or Codex CLI after it confirms a rate limit reset and checks that you have usage available. [Try the 5-hour example](https://hobbychive.github.io/Watcher/#example) with your own return time.
 
 | First request after the 9 AM reset | Next five-hour reset |
 | --- | --- |

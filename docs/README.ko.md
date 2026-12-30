@@ -2,11 +2,11 @@
 
 **자리를 비운 사이에도 Claude Code와 Codex의 다음 사용 주기를 시작하세요.**
 
-[English](../README.md) · [설치 파일](https://github.com/hobbychive/Watcher/releases/latest) · [자동 전송 설정](#자동-전송) · [잠자기와 종료](#잠자기와-종료) · [데이터 처리 상세 안내](privacy.md)
+[English](../README.md) · [Watcher 홈페이지](https://hobbychive.github.io/Watcher/ko/) · [설치 파일](https://github.com/hobbychive/Watcher/releases/latest) · [자동 전송 설정](#자동-전송) · [잠자기와 종료](#잠자기와-종료) · [데이터 처리 상세 안내](privacy.md)
 
 한도는 **오전 9시**에 풀렸는데 책상에 돌아와 첫 메시지를 보낸 건 **오전 11시**라면 어떨까요? 첫 요청부터 5시간을 세는 요금제에서는 그 두 시간만큼 다음 초기화가 늦어집니다.
 
-자동 전송을 켜 두면 Watcher가 한도 초기화와 사용 가능 여부를 확인한 뒤, 미리 정해 둔 첫 메시지를 Claude Code나 Codex CLI로 대신 보냅니다.
+자동 전송을 켜 두면 Watcher(왓처)가 한도 초기화와 사용 가능 여부를 확인한 뒤, 미리 정해 둔 첫 메시지를 클로드 코드(Claude Code)나 코덱스(Codex CLI)로 보냅니다. [5시간 한도 예시](https://hobbychive.github.io/Watcher/ko/#example)에서 복귀 시각을 바꿔 다음 초기화 시각을 비교해 보세요.
 
 | 오전 9시 초기화 후 첫 요청 | 다음 5시간 한도 초기화 |
 | --- | --- |
