@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Watcher — Start your next Claude Code or Codex window while you’re away</title>
+    <title>Watcher | Auto-send when Claude Code or Codex limits reset</title>
     <meta
       name="description"
-      content="Close the gap between a reset and your first request. Watcher can send a prompt through Claude Code or Codex CLI to start your next usage window while you’re away."
+      content="Watcher can send your first prompt after a Claude Code or Codex rate limit reset so your next 5-hour window starts while you’re away. Free for macOS and Windows."
     />
     <meta name="theme-color" content="#090a20" />
     <link rel="canonical" href="https://hobbychive.github.io/Watcher/" />
@@ -17,15 +17,13 @@
     <link rel="stylesheet" href="./style.css" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Watcher" />
-    <meta
-      property="og:title"
-      content="Watcher — Start your next Claude Code or Codex window while you’re away"
-    />
+    <meta property="og:title" content="Watcher | Auto-send when Claude Code or Codex limits reset" />
     <meta
       property="og:description"
-      content="Close the gap between a reset and your first request. Watcher can send a prompt through Claude Code or Codex CLI to start your next usage window while you’re away."
+      content="Watcher can send your first prompt after a Claude Code or Codex rate limit reset so your next 5-hour window starts while you’re away. Free for macOS and Windows."
     />
     <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="ko_KR" />
     <meta property="og:url" content="https://hobbychive.github.io/Watcher/" />
     <meta property="og:image" content="https://hobbychive.github.io/Watcher/media/share.png" />
     <meta property="og:image:width" content="1200" />
@@ -46,12 +44,17 @@
       {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
+        "@id": "https://hobbychive.github.io/Watcher/#app",
         "name": "Watcher",
+        "alternateName": "왓처",
+        "sameAs": "https://github.com/hobbychive/Watcher",
+        "isAccessibleForFree": true,
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS 12+, Windows 10/11 x64",
         "url": "https://hobbychive.github.io/Watcher/",
-        "image": "https://hobbychive.github.io/Watcher/media/dashboard.png",
-        "description": "Close the gap between a reset and your first request. Watcher can send a prompt through Claude Code or Codex CLI to start your next usage window while you’re away.",
+        "image": "https://hobbychive.github.io/Watcher/media/watcher.png",
+        "screenshot": "https://hobbychive.github.io/Watcher/media/dashboard.png",
+        "description": "Watcher can send your first prompt after a Claude Code or Codex rate limit reset so your next 5-hour window starts while you’re away. Free for macOS and Windows.",
         "license": "https://github.com/hobbychive/Watcher/blob/main/LICENSE",
         "inLanguage": ["en", "ko"],
         "offers": {
@@ -108,8 +111,8 @@
         <section class="intro">
           <h1>Start the clock<br /><span>while you’re away.</span></h1>
           <p>
-            If your five hours start with the first request, Watcher can send it for you after a reset in
-            Claude Code or Codex CLI. Time away then counts toward the next reset.
+            Watcher can send your first prompt as soon as it confirms a Claude Code or Codex CLI limit reset.
+            If your 5-hour window starts on first use, time away counts toward your next reset.
           </p>
           <div class="actions">
             <a class="primary" href="#download"
@@ -148,7 +151,7 @@
             <a href="https://github.com/hobbychive/Watcher/blob/main/LICENSE">MIT</a>
           </div>
         </section>
-        <section class="comparison" aria-label="Five-hour example starting on first use">
+        <section id="example" class="comparison" aria-label="Five-hour example starting on first use">
           <div class="example-box">
             <div class="schedule">
               <b
@@ -217,7 +220,7 @@
     <main class="wrap">
       <section class="walkthrough">
         <div class="features">
-          <h2>How Watcher works</h2>
+          <h2>How Watcher handles a reset</h2>
           <article>
             <span class="num" aria-hidden="true">1</span>
             <div>
@@ -233,8 +236,8 @@
             <div>
               <h3>Watcher confirms the reset</h3>
               <p>
-                Watcher checks for a drop in usage and confirms you can send again. For timely delivery, keep
-                Watcher running and your computer awake and online.
+                Watcher checks your usage again to confirm the reset and make sure you can send. For timely
+                delivery, keep Watcher running and your computer awake and online.
               </p>
             </div>
           </article>
@@ -302,8 +305,8 @@
           <div>
             <h2>Get Watcher</h2>
             <p>
-              Install either CLI and sign in with your subscription. Watcher uses that login. You can monitor
-              one service or both.
+              Connect Claude Code, Codex CLI or both. Watcher uses your existing subscription login or can
+              guide you through installing the official tools and signing in.
             </p>
           </div>
           <a href="https://github.com/hobbychive/Watcher/releases/latest"
@@ -465,6 +468,36 @@
               <path d="M5 19 19 5M6 5h13v13" /></svg
           ></a>
         </div>
+      </section>
+      <section class="questions" aria-labelledby="questions">
+        <h2 id="questions">Usage limits and auto-send</h2>
+        <details>
+          <summary>When does the next 5-hour window start?</summary>
+          <p>
+            On plans that count from the first request, checking your usage leaves the clock idle. With
+            auto-send enabled, Watcher sends a saved prompt in a new chat after a confirmed reset. That
+            request can start the clock before you return. Fixed reset schedules stay the same.
+          </p>
+        </details>
+        <details>
+          <summary>Which Claude Code and Codex limits can trigger a message?</summary>
+          <p>
+            For Claude Code, Watcher checks that you still have weekly usage available when the 5-hour limit
+            resets. For Codex, you can select the 5-hour or weekly limit if your account reports it. If both
+            reset together, Watcher sends one message. Some accounts only have a weekly limit.
+          </p>
+        </details>
+        <details>
+          <summary>What if my computer sleeps through a reset?</summary>
+          <p>
+            Watcher can request a wake-up, but the operating system decides whether to wake your computer.
+            Once you’re back online, Watcher checks the previous window and your account. If it confirms a
+            missed reset and the new 5-hour window is still unused, it can send once.
+            <a href="https://github.com/hobbychive/Watcher#sleep-closed-lids-and-shutdown"
+              >See wake settings</a
+            >
+          </p>
+        </details>
       </section>
     </main>
     <footer class="wrap">

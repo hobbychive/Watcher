@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://hobbychive.github.io/Watcher/</loc></url>
-  <url><loc>https://hobbychive.github.io/Watcher/ko/</loc></url>
+  <url>
+    <loc>https://hobbychive.github.io/Watcher/</loc>
+    <lastmod>2026-12-30</lastmod>
+  </url>
+  <url>
+    <loc>https://hobbychive.github.io/Watcher/ko/</loc>
+    <lastmod>2026-12-30</lastmod>
+  </url>
 </urlset>
